@@ -12,7 +12,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Commands {
     Init,
-    Add { issue: String },
+    Create { issue: String },
     List,
 }
 
@@ -20,7 +20,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Cli::parse();
     match args.command {
         Commands::Init => initialize()?,
-        Commands::Add { issue } => println!("Adding issue: {issue}"),
+        Commands::Create { issue } => create_issue(&issue)?,
         Commands::List => println!("Listing issues..."),
     }
     Ok(())
@@ -38,8 +38,22 @@ fn initialize() -> Result<(), Box<dyn std::error::Error>> {
         .join(".flow");
     copy(flow_source_path, cwd, &options)?;
     Ok(())
-
     // println!("{}", cwd.display());
 }
 
+// flow add <issue>: create a markdown (.md) file with front matter.
+fn create_issue(issue: &str) -> Result<(), Box<dyn std::error::Error>> {
+    // check whether cwd has .flow dir, if not suggest users to flow init
+    let cwd = env::current_dir()?;
+    // let flow_dir = Path::new(".flow");
+    let flow_path = cwd.join(".flow");
+    if !flow_path.is_dir() {
+        println!("fatal: .flow dir not found!. run flow init");
+    } else {
+        println!("Creating issue: {}", issue);
+    }
+    Ok(())
+}
+
+// ==============================
 // cargo run --bin cli -- init
