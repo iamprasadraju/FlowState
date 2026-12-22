@@ -1,5 +1,5 @@
 mod tui;
 
 fn main() {
-    tui::run();
+    let _ = tui::ui::run();
 }
