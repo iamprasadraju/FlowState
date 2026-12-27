@@ -2,6 +2,11 @@ use clap::{Parser, Subcommand};
 use fs_extra::dir::{CopyOptions, copy};
 use std::env;
 
+mod helpers;
+
+use helpers::check_flow_exists;
+
+
 #[derive(Parser)]
 #[command(name = "flow", version = "0.1", about = "CLI for flow state")]
 struct Cli {
@@ -43,17 +48,20 @@ fn initialize() -> Result<(), Box<dyn std::error::Error>> {
 
 // flow add <issue>: create a markdown (.md) file with front matter.
 fn create_issue(issue: &str) -> Result<(), Box<dyn std::error::Error>> {
-    // check whether cwd has .flow dir, if not suggest users to flow init
-    let cwd = env::current_dir()?;
-    // let flow_dir = Path::new(".flow");
-    let flow_path = cwd.join(".flow");
-    if !flow_path.is_dir() {
-        println!("fatal: .flow dir not found!. run flow init");
-    } else {
+    if check_flow_exists()? {
         println!("Creating issue: {}", issue);
     }
-    Ok(())
 }
+
+
+// flow list: display list of issue existing in project
+fn list_issue() {
+    if check_flow_exists()? {
+    
+    }
+}
+
+
 
 // ==============================
 // cargo run --bin cli -- init
