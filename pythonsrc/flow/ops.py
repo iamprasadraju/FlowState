@@ -1,7 +1,7 @@
 import os
-from helpers import flow_exists
+from helpers import flow_exists, create_md
 
-def flow_init() -> None:
+def flow_init(_args) -> None:
   if flow_exists():
     print("flow already exists!")
     return None
@@ -11,13 +11,12 @@ def flow_init() -> None:
 
   # create .flow dir
   os.makedirs(flow_path, exist_ok=True)
-  
-  
 
-  
-def flow_add() -> None:
-  cwd = os.getcwd()
-
+# get args from cli  
+def flow_add(args) -> None:
+  if flow_exists():
+    create_md(args.issue)
+  return None
 
 def flow_list():
   pass
