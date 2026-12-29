@@ -1,6 +1,8 @@
 import os
 
 from datetime import date
+from pathlib import Path
+from typing import Generator
 
 
 def flow_exists() -> bool:
@@ -11,6 +13,8 @@ def flow_exists() -> bool:
   return False
 
 # create markdown file (template) for issue
+#
+# TODO: set len limit for issue title
 def create_md(issue_title: str):
   date = get_date()
   # no indentation for content on purpose - no indenation in md
@@ -31,6 +35,11 @@ tags: []
   except FileExistsError:
     print("Issue already exists. Title already taken.")
 
+
+def list_mdfiles() -> Generator:
+  for issue_file in Path(".").rglob("*.md"):
+    if issue_file.is_file():
+      yield issue_file # filename
 
 # get date %YYMMDD
 def get_date():

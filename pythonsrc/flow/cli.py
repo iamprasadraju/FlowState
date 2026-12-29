@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 
 import argparse
-from ops import flow_init, flow_add
+from ops import flow_init, flow_add, flow_list
 
 parser = argparse.ArgumentParser(
           prog="flow",
@@ -38,8 +38,7 @@ add_parser = args_parser.add_parser(
   "add",
   help="add an issue"
 )
-
-add_parser.add_argument("issue", help="issue title")
+add_parser.add_argument("issue", nargs=1, help="issue title")
 add_parser.set_defaults(func=flow_add)
 
 
@@ -50,7 +49,7 @@ list_parser = args_parser.add_parser(
   "list",
   help="list all issue"
 )
-list_parser.set_defaults(func="")
+list_parser.set_defaults(func=flow_list)
 
 
 
@@ -58,4 +57,9 @@ list_parser.set_defaults(func="")
 
 if __name__ == "__main__":
   args = parser.parse_args()
-  args.func(args)
+  if args.command == "init":
+    args.func()
+  elif args.command == "add":
+    args.func(args.issue[0])
+  elif args.command == "list":
+    args.func()
