@@ -1,0 +1,23 @@
+.input-box {
+    width: 50;
+    height: 5;
+    border: solid $primary;
+    padding: 0 1;
+    margin: 1;
+}
+
+.legend {
+    position: absolute;
+    offset: 2 0;
+    width: auto;
+    height: 1;
+    padding: 0 1;
+    background: $surface;
+    color: $primary;
+}
+
+.input-box Input {
+    border: none;
+    background: transparent;
+    padding: 0;
+}
