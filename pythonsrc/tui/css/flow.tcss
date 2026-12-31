@@ -38,8 +38,8 @@ FlowFooter FooterKey#footer-theme {
 }
 
 #filter-row-primary {
-    grid-size: 3 1;
-    grid-columns: 1fr 1fr 1fr;
+    grid-size: 4 1;
+    grid-columns: 1fr 1fr 1fr 1fr;
     margin: 0 0 1 0;
 }
 
@@ -51,7 +51,8 @@ FlowFooter FooterKey#footer-theme {
 .filter-select,
 .filter-static,
 .filter-input {
-    border-subtitle-color: $text-muted;
+    border-title-color: $text-primary;
+    border-subtitle-color: #ff9f1c;
     border-subtitle-style: bold;
 }
 
@@ -59,7 +60,7 @@ FlowFooter FooterKey#footer-theme {
 .filter-static {
     width: 100%;
     height: 3;
-    border: round $primary-lighten-3;
+    border: round #5a5a5a;
     padding: 0 1;
     background: $background;
     color: $foreground;
@@ -87,7 +88,7 @@ FlowFooter FooterKey#footer-theme {
 .filter-input {
     width: 100%;
     height: 3;
-    border: round $primary-lighten-3;
+    border: round #5a5a5a;
     padding: 0 1;
     background: $background;
     color: $foreground;
@@ -101,20 +102,31 @@ FlowFooter FooterKey#footer-theme {
     border: round $error;
 }
 
-.reset-button {
+.reset-frame {
     width: 100%;
     height: 3;
+    border: round #5a5a5a;
+    border-subtitle-color: #ff9f1c;
+    padding: 0;
+    background: transparent;
+}
+
+.reset-button {
+    width: 100%;
+    min-width: 0;
+    height: 1;
     border: none;
     padding: 0;
-    background: #ff9f1c;
-    color: #1f1f1f;
-    text-style: bold;
+    content-align: center middle;
+    background: transparent;
+    color: #ff9f1c;
+    text-style: none;
 }
 
 .reset-button:hover,
 .reset-button:focus {
-    background: #ffb347;
-    color: #1f1f1f;
+    background: transparent;
+    color: #ffb347;
     border: none;
 }
 
@@ -126,13 +138,12 @@ FlowFooter FooterKey#footer-theme {
 }
 
 #search-results-container {
-    width: 1fr;
+    width: 3fr;
     height: 1fr;
     margin: 0 1 0 0;
-    border: round $primary-lighten-3;
+    border: round #5a5a5a;
     border-title-color: $text-primary;
-    border-title-style: bold;
-    border-subtitle-color: $text-muted;
+    border-subtitle-color: #ff9f1c;
     background: transparent;
     padding: 0;
 }
@@ -154,7 +165,7 @@ FlowFooter FooterKey#footer-theme {
 #issue-table > .datatable--header {
     background: $surface;
     color: $text-primary;
-    text-style: bold;
+    text-style: none;
 }
 
 #issue-table > .datatable--cursor {
@@ -188,13 +199,74 @@ FlowFooter FooterKey#footer-theme {
 }
 
 #issue-details-pane {
+    width: 2fr;
+    height: 1fr;
+    padding: 0;
+    border: round #5a5a5a;
+    border-title-color: $text-primary;
+    background: transparent;
+}
+
+#issue-tabs {
     width: 1fr;
     height: 1fr;
     padding: 0;
-    border: round $primary-lighten-3;
-    border-title-color: $text-primary;
-    border-title-style: bold;
     background: transparent;
+}
+
+#issue-tabs ContentTabs {
+    background: transparent;
+}
+
+#issue-tabs ContentTab {
+    padding: 0;
+    margin: 0 1 0 0;
+    color: $text-muted;
+    background: transparent;
+}
+
+#issue-tabs ContentTab:hover {
+    color: $foreground;
+}
+
+#issue-tabs ContentTab.--active {
+    color: #ff9f1c;
+}
+
+#issue-tabs TabPane {
+    width: 1fr;
+    height: 1fr;
+    padding: 0;
+    overflow: hidden;
+    background: transparent;
+}
+
+.section-scroll {
+    width: 1fr;
+    height: 1fr;
+    padding: 0 1;
+    background: transparent;
+    scrollbar-size-vertical: 1;
+}
+
+.section-markdown {
+    width: 1fr;
+    height: auto;
+    background: transparent;
+    color: $foreground;
+}
+
+.section-placeholder {
+    width: 1fr;
+    height: 1fr;
+    padding: 1;
+    content-align: center middle;
+    text-align: center;
+    color: $text-muted;
+}
+
+.section-placeholder.error {
+    color: $text-error;
 }
 
 #details-scroll {
@@ -218,8 +290,9 @@ FlowFooter FooterKey#footer-theme {
 .detail-field {
     width: 1fr;
     height: 3;
-    border: round $primary-lighten-3;
+    border: round #5a5a5a;
     border-title-color: $text-primary;
+    border-subtitle-color: #ff9f1c;
     padding: 0 1;
     background: $background;
     color: $foreground;
@@ -235,6 +308,20 @@ FlowFooter FooterKey#footer-theme {
 
 .detail-field.cols-3 {
     column-span: 3;
+}
+
+.detail-readonly {
+    color: $text-muted;
+    border-title-color: #4f7c9e;
+}
+
+.detail-link {
+    color: #4f7c9e;
+    pointer: pointer;
+}
+
+.detail-link:hover {
+    color: #57a5e2;
 }
 
 .detail-field.-empty {
@@ -266,8 +353,8 @@ FlowFooter FooterKey#footer-theme {
     height: 88%;
     max-width: 120;
     max-height: 44;
-    border: round $primary-lighten-3;
-    border-subtitle-color: $text-primary;
+    border: round #5a5a5a;
+    border-subtitle-color: #ff9f1c;
     border-subtitle-style: bold;
     border-subtitle-align: right;
     background: $surface;
@@ -279,7 +366,6 @@ FlowFooter FooterKey#footer-theme {
     height: auto;
     padding: 1 2 0 2;
     color: $text-primary;
-    text-style: bold;
 }
 
 .readme-meta {
@@ -352,7 +438,9 @@ FlowFooter FooterKey#footer-theme {
     width: 58;
     max-width: 90%;
     height: auto;
-    border: round $primary-lighten-3;
+    border: round #5a5a5a;
+    border-subtitle-color: #ff9f1c;
+    border-subtitle-align: right;
     background: $surface;
     padding: 1 2;
 }
@@ -361,7 +449,6 @@ FlowFooter FooterKey#footer-theme {
     width: 1fr;
     height: auto;
     color: $text-primary;
-    text-style: bold;
 }
 
 .confirm-message {
@@ -381,4 +468,11 @@ FlowFooter FooterKey#footer-theme {
 .confirm-action {
     min-width: 12;
     margin: 0 0 0 1;
+}
+
+#confirm-cancel,
+#confirm-ok,
+#confirm-cancel:focus,
+#confirm-ok:focus {
+    text-style: none;
 }

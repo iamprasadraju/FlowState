@@ -25,6 +25,16 @@ state: open
 priority: p1
 tags: []
 ---
+
+## Overview
+
+## Tasks
+
+## Research
+
+## Notes
+
+## References
 """
   try:
     # "x" exclusive creation mode, automatic raise condition

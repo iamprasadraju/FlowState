@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -10,11 +11,21 @@ from textual.app import ComposeResult
 from textual.containers import HorizontalGroup, ItemGrid, Vertical, VerticalScroll
 from textual.binding import Binding
 from textual.message import Message
-from textual.widgets import Button, DataTable, Footer, Input, Select, Static
+from textual.widgets import (
+    Button,
+    DataTable,
+    Footer,
+    Input,
+    Markdown,
+    Select,
+    Static,
+    TabbedContent,
+    TabPane,
+)
 from textual.widgets._data_table import ColumnKey, RowDoesNotExist
 from textual.widgets._footer import FooterKey
 
-from .contracts import IssueSummary, ProjectConfig
+from .contracts import IssueDetail, IssueSummary, ProjectConfig
 
 ALL_FILTER = "__all__"
 
@@ -56,6 +67,27 @@ PRIORITY_ORDER = {
     "lowest": 4,
 }
 
+ISSUE_TYPES = ("fix", "feature", "study")
+ISSUE_SECTIONS = (
+    ("overview", "Overview"),
+    ("tasks", "Tasks"),
+    ("research", "Research"),
+    ("notes", "Notes"),
+    ("references", "References"),
+)
+SECTION_ALIASES = {
+    "overview": "Overview",
+    "task": "Tasks",
+    "tasks": "Tasks",
+    "taks": "Tasks",
+    "research": "Research",
+    "note": "Notes",
+    "notes": "Notes",
+    "reference": "References",
+    "references": "References",
+    "refrences": "References",
+}
+
 SORT_OPTIONS = (
     ("Default", "default"),
     ("Date (newest)", "date_desc"),
@@ -69,6 +101,39 @@ SORT_OPTIONS = (
 
 def issue_title(issue: IssueSummary) -> str:
     return issue.title.strip() or "Untitled issue"
+
+
+def split_issue_sections(markdown: str) -> dict[str, str]:
+    sections: dict[str, list[str]] = {
+        title: [] for _, title in ISSUE_SECTIONS
+    }
+    preamble: list[str] = []
+    current: str | None = None
+    found = False
+    for line in markdown.splitlines():
+        match = re.match(r"^#{1,2}\s+(.*?)\s*#*\s*$", line)
+        heading = None
+        if match:
+            raw = match.group(1).strip().rstrip(":").casefold()
+            heading = SECTION_ALIASES.get(raw)
+        if heading is not None:
+            current = heading
+            found = True
+            continue
+        if current is None:
+            preamble.append(line)
+        else:
+            sections[current].append(line)
+    result = {
+        title: "\n".join(lines).strip() for title, lines in sections.items()
+    }
+    if not found:
+        result["Overview"] = markdown.strip()
+        return result
+    preamble_text = "\n".join(preamble).strip()
+    if not result["Overview"] and preamble_text:
+        result["Overview"] = preamble_text
+    return result
 
 
 def fuzzy_match(query: str, text: str) -> bool:
@@ -102,6 +167,7 @@ def priority_style(priority: str) -> str:
 class FilterCriteria:
     state: str = ALL_FILTER
     priority: str = ALL_FILTER
+    type: str = ALL_FILTER
     query: str = ""
     sort: str = "default"
 
@@ -110,6 +176,7 @@ class FilterCriteria:
         return (
             self.state != ALL_FILTER
             or self.priority != ALL_FILTER
+            or self.type != ALL_FILTER
             or bool(self.query)
             or self.sort != "default"
         )
@@ -193,6 +260,15 @@ class FilterBar(Vertical):
             yield FilterStatic("Project", id="filter-project")
             yield FilterSelect("Status", id="filter-state", shortcut="f")
             yield FilterSelect("Priority", id="filter-priority", shortcut="p")
+            yield FilterSelect(
+                "Type",
+                id="filter-type",
+                options=[
+                    ("All", ALL_FILTER),
+                    *((issue_type, issue_type) for issue_type in ISSUE_TYPES),
+                ],
+                prompt="Type",
+            )
         with ItemGrid(classes="filter-row", id="filter-row-secondary"):
             yield FilterInput(
                 "Search",
@@ -207,14 +283,16 @@ class FilterBar(Vertical):
                 prompt="Sort",
                 shortcut="t",
             )
-            yield Button(
-                "Reset",
-                id="filter-reset",
-                classes="reset-button",
-                variant="warning",
-                flat=True,
-                compact=True,
-            )
+            reset_frame = Vertical(classes="reset-frame", id="filter-reset-frame")
+            reset_frame.border_subtitle = "(⇧r)"
+            with reset_frame:
+                yield Button(
+                    "Reset",
+                    id="filter-reset",
+                    classes="reset-button",
+                    variant="warning",
+                    flat=True,
+                )
 
     def populate(
         self,
@@ -238,6 +316,14 @@ class FilterBar(Vertical):
         priority_values.update(
             priority.strip() for priority in priorities if priority.strip()
         )
+        extra_types = sorted(
+            {
+                issue.type.strip()
+                for issue in issues
+                if issue.type.strip() and issue.type.strip() not in ISSUE_TYPES
+            }
+        )
+        type_values = (*ISSUE_TYPES, *extra_types)
         states = tuple(sorted(state_values))
         priorities = tuple(sorted(priority_values))
 
@@ -248,6 +334,10 @@ class FilterBar(Vertical):
         self._replace_options(
             self.query_one("#filter-priority", Select),
             [("All", ALL_FILTER), *((priority, priority) for priority in priorities)],
+        )
+        self._replace_options(
+            self.query_one("#filter-type", Select),
+            [("All", ALL_FILTER), *((issue_type, issue_type) for issue_type in type_values)],
         )
 
     def show_project_unavailable(self) -> None:
@@ -269,6 +359,7 @@ class FilterBar(Vertical):
         return FilterCriteria(
             state=self._select_value(self.query_one("#filter-state", Select)),
             priority=self._select_value(self.query_one("#filter-priority", Select)),
+            type=self._select_value(self.query_one("#filter-type", Select)),
             query=self.query_one("#filter-query", Input).value.strip(),
             sort=self._sort_value(),
         )
@@ -279,6 +370,7 @@ class FilterBar(Vertical):
             query.value = ""
             self.query_one("#filter-state", Select).value = ALL_FILTER
             self.query_one("#filter-priority", Select).value = ALL_FILTER
+            self.query_one("#filter-type", Select).value = ALL_FILTER
             self.query_one("#filter-sort", Select).value = "default"
         query.remove_class("-invalid")
 
@@ -376,6 +468,7 @@ class IssueTable(DataTable):
         self._issues: tuple[IssueSummary, ...] = ()
         self._selected_id: str | None = None
         self._compact = False
+        self._show_type = False
 
     def set_issues(
         self,
@@ -403,7 +496,8 @@ class IssueTable(DataTable):
         if not self._issues:
             return
         compact = self._is_compact()
-        if compact != self._compact:
+        show_type = self._should_show_type()
+        if compact != self._compact or show_type != self._show_type:
             self._rebuild()
             return
         self._update_summary_width()
@@ -412,18 +506,25 @@ class IssueTable(DataTable):
         width = self.size.width or 52
         return width < 60
 
+    def _should_show_type(self) -> bool:
+        width = self.size.width or 52
+        return not self._is_compact() and width >= 72
+
     def _rebuild(self) -> None:
         self.clear(columns=True)
         if not self._issues:
             return
 
         self._compact = self._is_compact()
+        self._show_type = self._should_show_type()
         key_width, status_width = self._text_column_widths()
 
         self.add_column("Issue ID", key="key", width=key_width)
         self.add_column("Status", key="status", width=status_width)
         if not self._compact:
             self.add_column("Priority", key="priority", width=8)
+        if self._show_type:
+            self.add_column("Type", key="type", width=9)
         self.add_column("Due date", key="due", width=10)
         self.add_column("Summary", key="summary", width=self._summary_width())
 
@@ -439,6 +540,8 @@ class IssueTable(DataTable):
                         style=priority_style(issue.priority),
                     )
                 )
+            if self._show_type:
+                cells.append(Text(issue.type.strip() or "—"))
             cells.append(
                 Text(issue.due.isoformat() if issue.due is not None else "—")
             )
@@ -467,6 +570,8 @@ class IssueTable(DataTable):
         fixed = padding + key_width + padding + status_width + padding
         if not self._compact:
             fixed += 8 + padding
+        if self._show_type:
+            fixed += 9 + padding
         fixed += 10 + padding
         available = (self.size.width or 52) - fixed - padding - 1
         return max(8, available)
@@ -607,26 +712,41 @@ class IssueTablePane(Vertical):
 
 
 class DetailField(Static):
-    def __init__(self, label: str, *, field_id: str, span: int = 1) -> None:
+    def __init__(
+        self,
+        label: str,
+        *,
+        field_id: str,
+        span: int = 1,
+        link: bool = False,
+    ) -> None:
         super().__init__(
             Text("—", style="dim italic"),
             id=field_id,
-            classes=f"detail-field cols-{span}",
+            classes=f"detail-field cols-{span} detail-readonly",
             markup=False,
         )
         self.label = label
         self.value = "—"
         self.border_title = label
+        self._link = link
+        self._url = ""
 
     def set_value(self, value: str | None, *, style: str = "") -> None:
         text = (value or "").strip()
         display = text or "—"
         self.value = display
+        self._url = text if self._link else ""
         if text:
             self.update(Text(text, style=style))
         else:
             self.update(Text("—", style="dim italic"))
         self.set_class(not text, "-empty")
+        self.set_class(bool(self._url), "detail-link")
+
+    def on_click(self) -> None:
+        if self._url:
+            self.app.open_url(self._url)
 
 
 class DetailSelect(Select):
@@ -657,6 +777,8 @@ class DetailSelect(Select):
         current = current.strip()
         if current and current not in options:
             options.append(current)
+        elif not current:
+            options.insert(0, "")
         if not options:
             options = [""]
         with self.prevent(Select.Changed):
@@ -702,12 +824,21 @@ class IssueDetailsPane(Vertical):
             self.field = field
             self.message = message
 
+    class DetailRequested(Message):
+        def __init__(self, issue_id: str) -> None:
+            super().__init__()
+            self.issue_id = issue_id
+
     def __init__(self) -> None:
         super().__init__(id="issue-details-pane")
-        self.border_title = "Details"
+        self.border_title = "Issue"
         self.current_summary: IssueSummary | None = None
         self.values: dict[str, str] = {}
         self._busy = False
+        self._detail: IssueDetail | None = None
+        self._section_loading = False
+        self._section_error: str | None = None
+        self._requested_issue_id: str | None = None
 
     def compose(self) -> ComposeResult:
         yield Static(
@@ -716,26 +847,61 @@ class IssueDetailsPane(Vertical):
             classes="pane-placeholder",
             markup=False,
         )
-        with VerticalScroll(id="details-scroll"):
-            with ItemGrid(id="issue-details-form", stretch_height=False):
-                yield DetailField("Summary", field_id="detail-summary", span=3)
-                yield DetailField("Issue ID", field_id="detail-issue-id")
-                yield DetailSelect("Status", field_id="detail-status", shortcut="⇧f")
-                yield DetailSelect(
-                    "Priority",
-                    field_id="detail-priority",
-                    shortcut="⇧p",
-                )
-                yield DetailField("Tags", field_id="detail-tags", span=3)
-                yield DetailField("Author", field_id="detail-author")
-                yield DetailField("Created on", field_id="detail-created")
-                yield DetailField("Last Update", field_id="detail-updated")
-                yield DetailInput(
-                    "Due date",
-                    field_id="detail-due",
-                    placeholder="YYYY-MM-DD",
-                )
-                yield DetailField("Repository", field_id="detail-repository", span=2)
+        with TabbedContent(id="issue-tabs"):
+            with TabPane("Metadata", id="tab-metadata"):
+                with VerticalScroll(id="details-scroll"):
+                    with ItemGrid(id="issue-details-form", stretch_height=False):
+                        yield DetailField("Summary", field_id="detail-summary", span=3)
+                        yield DetailField("Issue ID", field_id="detail-issue-id")
+                        yield DetailSelect(
+                            "Status",
+                            field_id="detail-status",
+                            shortcut="⇧f",
+                        )
+                        yield DetailSelect(
+                            "Priority",
+                            field_id="detail-priority",
+                            shortcut="⇧p",
+                        )
+                        yield DetailSelect("Type", field_id="detail-type")
+                        yield DetailField("Tags", field_id="detail-tags", span=2)
+                        yield DetailField("Author", field_id="detail-author")
+                        yield DetailField("Created on", field_id="detail-created")
+                        yield DetailField("Last Update", field_id="detail-updated")
+                        yield DetailInput(
+                            "Due date",
+                            field_id="detail-due",
+                            placeholder="YYYY-MM-DD",
+                        )
+                        yield DetailField(
+                            "Issue link",
+                            field_id="detail-issue-link",
+                            span=2,
+                            link=True,
+                        )
+                        yield DetailField(
+                            "Repository",
+                            field_id="detail-repository",
+                            span=3,
+                            link=True,
+                        )
+            for key, title in ISSUE_SECTIONS:
+                with TabPane(title, id=f"tab-{key}"):
+                    with VerticalScroll(
+                        id=f"section-{key}-scroll",
+                        classes="section-scroll",
+                    ):
+                        yield Markdown(
+                            "",
+                            id=f"section-{key}",
+                            classes="section-markdown",
+                        )
+                        yield Static(
+                            "",
+                            id=f"section-{key}-placeholder",
+                            classes="section-placeholder",
+                            markup=False,
+                        )
 
     def on_mount(self) -> None:
         self.show_placeholder("Select a work item to view its details.")
@@ -743,11 +909,16 @@ class IssueDetailsPane(Vertical):
     def show_placeholder(self, text: str, *, error: bool = False) -> None:
         self.current_summary = None
         self.values = {}
+        self._detail = None
+        self._section_loading = False
+        self._section_error = None
+        self._requested_issue_id = None
         self.set_busy(False)
         placeholder = self.query_one("#details-placeholder", Static)
         placeholder.set_class(error, "error")
         placeholder.update(text)
         placeholder.display = True
+        self.query_one("#issue-tabs", TabbedContent).display = False
         self.query_one("#details-scroll", VerticalScroll).display = False
 
     def show_issue(
@@ -757,19 +928,27 @@ class IssueDetailsPane(Vertical):
         *,
         states: Sequence[str] = (),
         priorities: Sequence[str] = (),
+        detail: IssueDetail | None = None,
     ) -> None:
         self.current_summary = summary
+        self._detail = detail
+        self._section_loading = False
+        self._section_error = None
+        self._requested_issue_id = (
+            summary.id if detail is not None else None
+        )
         self.set_busy(False)
 
         placeholder = self.query_one("#details-placeholder", Static)
         placeholder.set_class(False, "error")
         placeholder.display = False
+        self.query_one("#issue-tabs", TabbedContent).display = True
         scroll = self.query_one("#details-scroll", VerticalScroll)
         scroll.display = True
 
         tags = ", ".join(tag.strip() for tag in summary.tags if tag.strip())
         fields = [
-            ("Summary", "detail-summary", issue_title(summary), "bold"),
+            ("Summary", "detail-summary", issue_title(summary), ""),
             ("Issue ID", "detail-issue-id", summary.id, ""),
             ("Tags", "detail-tags", tags, ""),
             ("Author", "detail-author", config.author, ""),
@@ -785,6 +964,7 @@ class IssueDetailsPane(Vertical):
                 summary.updated.isoformat() if summary.updated is not None else "",
                 "",
             ),
+            ("Issue link", "detail-issue-link", summary.link, ""),
             ("Repository", "detail-repository", config.repo_url, ""),
         ]
         values: dict[str, str] = {}
@@ -801,37 +981,154 @@ class IssueDetailsPane(Vertical):
             priorities,
             summary.priority,
         )
+        self.query_one("#detail-type", DetailSelect).set_choices(
+            ISSUE_TYPES,
+            summary.type,
+        )
         due_input = self.query_one("#detail-due", DetailInput)
         due_input.value = summary.due.isoformat() if summary.due is not None else ""
         due_input.remove_class("-invalid")
         values["Status"] = summary.state.strip() or "—"
         values["Priority"] = summary.priority.strip() or "—"
+        values["Type"] = summary.type.strip() or "—"
         values["Due date"] = summary.due.isoformat() if summary.due is not None else "—"
         self.values = values
 
+        self._render_sections()
         self.call_after_refresh(self._reset_scroll)
+        self._request_active_section()
+
+    def set_issue_detail(self, detail: IssueDetail) -> None:
+        summary = self.current_summary
+        if summary is None or summary.id != detail.summary.id:
+            return
+        self._detail = detail
+        self._section_loading = False
+        self._section_error = None
+        self._requested_issue_id = summary.id
+        self._render_sections()
+
+    def show_section_loading(self) -> None:
+        self._section_loading = True
+        self._section_error = None
+        self._render_sections()
+
+    def show_section_error(self, message: str) -> None:
+        self._section_loading = False
+        self._section_error = message
+        self._requested_issue_id = None
+        self._render_sections()
+
+    def _request_active_section(self) -> None:
+        summary = self.current_summary
+        if summary is None:
+            return
+        tabbed = self.query_one("#issue-tabs", TabbedContent)
+        if tabbed.active == "tab-metadata":
+            return
+        if self._detail is not None:
+            return
+        if self._requested_issue_id == summary.id:
+            return
+        self._requested_issue_id = summary.id
+        self._section_loading = True
+        self._section_error = None
+        self._render_sections()
+        self.post_message(self.DetailRequested(summary.id))
+
+    def _render_sections(self) -> None:
+        sections = (
+            split_issue_sections(self._detail.markdown)
+            if self._detail is not None
+            else {title: "" for _, title in ISSUE_SECTIONS}
+        )
+        for key, title in ISSUE_SECTIONS:
+            markdown = self.query_one(f"#section-{key}", Markdown)
+            placeholder = self.query_one(
+                f"#section-{key}-placeholder",
+                Static,
+            )
+            content = sections[title]
+            if self._detail is not None:
+                if content:
+                    markdown.update(content)
+                    markdown.display = True
+                    placeholder.display = False
+                    placeholder.set_class(False, "error")
+                else:
+                    markdown.update("")
+                    markdown.display = False
+                    placeholder.set_class(False, "error")
+                    placeholder.update(f"No {title.lower()} yet.")
+                    placeholder.display = True
+            elif self._section_error is not None:
+                markdown.update("")
+                markdown.display = False
+                placeholder.set_class(True, "error")
+                placeholder.update(
+                    f"Could not load issue content.\n{self._section_error}"
+                )
+                placeholder.display = True
+            elif self._section_loading:
+                markdown.update("")
+                markdown.display = False
+                placeholder.set_class(False, "error")
+                placeholder.update("Loading issue content...")
+                placeholder.display = True
+            else:
+                markdown.update("")
+                markdown.display = False
+                placeholder.set_class(False, "error")
+                placeholder.update(f"No {title.lower()} loaded.")
+                placeholder.display = True
+
+    @on(TabbedContent.TabActivated, "#issue-tabs")
+    def _on_tab_activated(self, event: TabbedContent.TabActivated) -> None:
+        event.stop()
+        if event.pane is not None and event.pane.id == "tab-metadata":
+            return
+        self._request_active_section()
+
+    def _activate_metadata(self) -> None:
+        tabbed = self.query_one("#issue-tabs", TabbedContent)
+        if tabbed.active != "tab-metadata":
+            tabbed.active = "tab-metadata"
 
     def focus_status(self) -> None:
+        self._activate_metadata()
         self.query_one("#detail-status", DetailSelect).focus()
 
     def focus_priority(self) -> None:
+        self._activate_metadata()
         self.query_one("#detail-priority", DetailSelect).focus()
 
     def set_busy(self, busy: bool) -> None:
         self._busy = busy
         self.query_one("#detail-status", DetailSelect).disabled = busy
         self.query_one("#detail-priority", DetailSelect).disabled = busy
+        self.query_one("#detail-type", DetailSelect).disabled = busy
         self.query_one("#detail-due", DetailInput).disabled = busy
 
     @on(Select.Changed, "#detail-status")
     @on(Select.Changed, "#detail-priority")
+    @on(Select.Changed, "#detail-type")
     def _on_detail_select_changed(self, event: Select.Changed) -> None:
         event.stop()
         summary = self.current_summary
         if summary is None or self._busy:
             return
-        field = "state" if event.select.id == "detail-status" else "priority"
-        current = summary.state if field == "state" else summary.priority
+        fields = {
+            "detail-status": "state",
+            "detail-priority": "priority",
+            "detail-type": "type",
+        }
+        field = fields[event.select.id or ""]
+        if field == "state":
+            current = summary.state
+        elif field == "priority":
+            current = summary.priority
+        else:
+            current = summary.type
         value = event.value if isinstance(event.value, str) else ""
         if value.strip() == current.strip():
             return

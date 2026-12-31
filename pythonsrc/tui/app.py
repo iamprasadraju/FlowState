@@ -35,7 +35,7 @@ from .widgets import (
 
 T = TypeVar("T")
 DEFAULT_STATES = frozenset({"closed"})
-DARK_BACKGROUND = "#17181f"
+DARK_BACKGROUND = "#0a0a0a"
 
 
 class FlowTUI(App[None]):
@@ -50,6 +50,7 @@ class FlowTUI(App[None]):
         Binding("i", "focus_issues", "All Issues", show=False),
         Binding("F,shift+f", "focus_detail_status", "Detail status", show=False),
         Binding("P,shift+p", "focus_detail_priority", "Detail priority", show=False),
+        Binding("R,shift+r", "reset_filters", "Reset filters", show=False),
         Binding("d", "cycle_theme", "Theme", show=False),
         Binding("r", "refresh", "Refresh"),
         Binding("q", "quit", "Quit"),
@@ -144,6 +145,12 @@ class FlowTUI(App[None]):
             return
         self._details_pane.focus_priority()
 
+    def action_reset_filters(self) -> None:
+        if self._modal_open() or not self._snapshot_loaded:
+            return
+        self._filter_bar.reset_filters()
+        self._apply_filters(focus=True)
+
     def action_cycle_theme(self) -> None:
         themes = list(self.available_themes)
         try:
@@ -188,8 +195,11 @@ class FlowTUI(App[None]):
             or event.issue_id != self.selected_issue_id
         ):
             return
-        if event.field in ("state", "priority"):
-            if not isinstance(event.value, str):
+        if event.field in ("state", "priority", "type", "due"):
+            if event.field == "due":
+                if event.value is not None and not isinstance(event.value, date):
+                    return
+            elif not isinstance(event.value, str):
                 return
             self._confirm_field_change(event.issue_id, event.field, event.value)
             return
@@ -201,22 +211,79 @@ class FlowTUI(App[None]):
         event.stop()
         self._set_status(event.message)
 
+    def on_issue_details_pane_detail_requested(
+        self, event: IssueDetailsPane.DetailRequested
+    ) -> None:
+        event.stop()
+        if (
+            not self._snapshot_loaded
+            or event.issue_id != self.selected_issue_id
+            or self._summary_for(event.issue_id) is None
+        ):
+            return
+        detail = self._issue_details.get(event.issue_id)
+        if detail is not None:
+            self._details_pane.set_issue_detail(detail)
+            return
+        self._load_pane_detail(event.issue_id, self._project_generation)
+
+    @work(group="backend")
+    async def _load_pane_detail(self, issue_id: str, generation: int) -> None:
+        try:
+            detail = await self._call_backend(self.backend.load_issue, issue_id)
+        except Exception as error:
+            if (
+                generation == self._project_generation
+                and issue_id == self.selected_issue_id
+            ):
+                self._details_pane.show_section_error(
+                    self._error_message(error)
+                )
+            return
+        if generation != self._project_generation:
+            return
+        self._issue_details[issue_id] = detail
+        if issue_id == self.selected_issue_id:
+            self._details_pane.set_issue_detail(detail)
+
+    def _sync_pane_detail(self, issue_id: str, detail: IssueDetail) -> None:
+        if issue_id == self.selected_issue_id:
+            self._details_pane.set_issue_detail(detail)
+
     def _confirm_field_change(
         self,
         issue_id: str,
         field: str,
-        value: str,
+        value: str | date | None,
     ) -> None:
         if self._confirm_dialog is not None:
             return
         summary = self._summary_for(issue_id)
         if summary is None:
             return
-        label = "status" if field == "state" else "priority"
-        current = summary.state if field == "state" else summary.priority
+        labels = {
+            "state": "status",
+            "priority": "priority",
+            "type": "type",
+            "due": "due date",
+        }
+        label = labels[field]
+        if field == "state":
+            current = summary.state
+        elif field == "priority":
+            current = summary.priority
+        elif field == "type":
+            current = summary.type
+        else:
+            current = summary.due.isoformat() if summary.due is not None else "—"
+        value_text = (
+            value.isoformat()
+            if isinstance(value, date)
+            else (value or "—")
+        )
         dialog = ConfirmDialog(
             f"Change {label}?",
-            f"Change {label} from {current or '—'} to {value}?",
+            f"Change {label} from {current or '—'} to {value_text}?",
         )
         self._confirm_dialog = dialog
         self.push_screen(
@@ -236,7 +303,7 @@ class FlowTUI(App[None]):
         confirmed: bool | None,
         issue_id: str,
         field: str,
-        value: str,
+        value: str | date | None,
     ) -> None:
         if self._confirm_dialog is dialog:
             self._confirm_dialog = None
@@ -436,6 +503,7 @@ class FlowTUI(App[None]):
             config,
             states=sorted(self._known_states),
             priorities=sorted(self._known_priorities),
+            detail=self._issue_details.get(issue_id),
         )
         self._set_status("Ready")
         if focus:
@@ -497,6 +565,7 @@ class FlowTUI(App[None]):
         if generation != self._project_generation:
             return
         self._issue_details[issue_id] = detail
+        self._sync_pane_detail(issue_id, detail)
         if not self._is_active_overlay(overlay, token):
             return
         overlay.show_issue(detail)
@@ -576,6 +645,7 @@ class FlowTUI(App[None]):
         if not self._is_active_overlay(overlay, token):
             return
         self._issue_details[issue_id] = detail
+        self._sync_pane_detail(issue_id, detail)
         overlay.show_issue(detail)
         overlay.set_action_busy(False)
         overlay.set_action_status("Saved")
@@ -637,6 +707,7 @@ class FlowTUI(App[None]):
                 if generation != self._project_generation or token != self._preload_token:
                     return
                 self._issue_details[issue.id] = detail
+                self._sync_pane_detail(issue.id, detail)
             completed = True
         finally:
             if token == self._preload_token:
@@ -650,6 +721,7 @@ class FlowTUI(App[None]):
             issue_title(issue),
             issue.state,
             issue.priority,
+            issue.type,
             *issue.tags,
             issue.date.isoformat() if issue.date is not None else "",
             issue.updated.isoformat() if issue.updated is not None else "",
@@ -670,6 +742,11 @@ class FlowTUI(App[None]):
             if (
                 criteria.priority != ALL_FILTER
                 and issue.priority.strip() != criteria.priority
+            ):
+                continue
+            if (
+                criteria.type != ALL_FILTER
+                and issue.type.strip() != criteria.type
             ):
                 continue
             if query and not fuzzy_match(query, self._search_text(issue)):

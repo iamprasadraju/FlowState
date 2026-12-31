@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from rich.text import Text
 from textual import on
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
@@ -47,17 +48,26 @@ class ConfirmDialog(ModalScreen[bool]):
                     self.cancel_label,
                     id="confirm-cancel",
                     classes="confirm-action",
+                    variant="error",
                     compact=True,
                 )
                 yield Button(
                     self.confirm_label,
                     id="confirm-ok",
                     classes="confirm-action",
-                    variant="primary",
+                    variant="success",
                     compact=True,
                 )
 
     def on_mount(self) -> None:
+        window = self.query_one("#confirm-window", Vertical)
+        window.border_subtitle = Text.assemble(
+            ("y ", "#4ebf71"),
+            (self.confirm_label, "#ffffff"),
+            (" · ", "#ff9f1c"),
+            ("n ", "#ba4461"),
+            (self.cancel_label, "#ffffff"),
+        )
         self.query_one("#confirm-cancel", Button).focus()
 
     def action_confirm(self) -> None:

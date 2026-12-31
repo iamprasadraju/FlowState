@@ -58,6 +58,8 @@ ALPHA = IssueSummary(
     title="Alpha",
     state="open",
     priority="p1",
+    type="fix",
+    link="https://github.com/iamprasadraju/FlowState/issues/1",
     tags=("ui", "triage"),
     date=date(2026, 1, 1),
     updated=date(2026, 1, 5),
@@ -68,6 +70,7 @@ BETA = IssueSummary(
     title="Beta",
     state="in-progress",
     priority="p2",
+    type="feature",
     date=date(2026, 1, 2),
     updated=date(2026, 1, 6),
     due=date(2026, 1, 11),
@@ -77,6 +80,7 @@ GAMMA = IssueSummary(
     title="Gamma",
     state="done",
     priority="p3",
+    type="study",
     date=date(2026, 1, 3),
 )
 
@@ -145,7 +149,7 @@ class FakeBackend:
         summary = detail.summary
         updates: dict[str, object] = {}
         for field, value in changes.items():
-            if field in ("state", "priority"):
+            if field in ("state", "priority", "type"):
                 if not isinstance(value, str) or not value.strip():
                     raise FlowBackendError(f"Invalid {field}: {value!r}")
                 updates[field] = value.strip()
@@ -246,15 +250,22 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(project_field.value, "Flow State")
             state_filter = app.query_one("#filter-state", Select)
             priority_filter = app.query_one("#filter-priority", Select)
+            type_filter = app.query_one("#filter-type", Select)
             sort_filter = app.query_one("#filter-sort", Select)
             query_input = app.query_one("#filter-query", Input)
             self.assertEqual(state_filter.value, ALL_FILTER)
             self.assertEqual(priority_filter.value, ALL_FILTER)
+            self.assertEqual(type_filter.value, ALL_FILTER)
             self.assertEqual(sort_filter.value, "default")
             self.assertEqual(query_input.value, "")
             self.assertEqual(state_filter.border_title, "Status")
             self.assertEqual(state_filter.border_subtitle, "(f)")
             self.assertEqual(priority_filter.border_subtitle, "(p)")
+            self.assertEqual(type_filter.border_title, "Type")
+            self.assertEqual(
+                select_values(type_filter),
+                [ALL_FILTER, "fix", "feature", "study"],
+            )
             self.assertEqual(query_input.border_subtitle, "(s)")
             self.assertEqual(sort_filter.border_subtitle, "(t)")
             self.assertEqual(
@@ -286,9 +297,10 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(
                 column_labels(table),
-                ["Issue ID", "Status", "Priority", "Due date", "Summary"],
+                ["Issue ID", "Status", "Priority", "Type", "Due date", "Summary"],
             )
-            self.assertEqual(table.get_row_at(0)[3].plain, "2026-01-10")
+            self.assertEqual(table.get_row_at(0)[3].plain, "fix")
+            self.assertEqual(table.get_row_at(0)[4].plain, "2026-01-10")
             self.assertIs(app.focused, table)
 
             table_pane = app.query_one(IssueTablePane)
@@ -306,23 +318,47 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
                     "Issue ID": "a",
                     "Status": "open",
                     "Priority": "p1",
+                    "Type": "fix",
                     "Tags": "ui, triage",
                     "Author": "Prasad Raju G",
                     "Created on": "2026-01-01",
                     "Last Update": "2026-01-05",
                     "Due date": "2026-01-10",
                     "Repository": "https://github.com/iamprasadraju/FlowState",
+                    "Issue link": "https://github.com/iamprasadraju/FlowState/issues/1",
                 },
             )
             self.assertEqual(len(app.query("#detail-project")), 0)
             self.assertEqual(app.query_one("#detail-issue-id", DetailField).value, "a")
             self.assertEqual(app.query_one("#detail-status", Select).value, "open")
             self.assertEqual(app.query_one("#detail-priority", Select).value, "p1")
+            type_select = app.query_one("#detail-type", Select)
+            self.assertEqual(type_select.border_title, "Type")
+            self.assertEqual(type_select.value, "fix")
+            self.assertEqual(
+                select_values(type_select),
+                ["fix", "feature", "study"],
+            )
             self.assertEqual(app.query_one("#detail-due", Input).value, "2026-01-10")
             self.assertEqual(
                 app.query_one("#detail-tags", DetailField).value,
                 "ui, triage",
             )
+            issue_link = app.query_one("#detail-issue-link", DetailField)
+            self.assertEqual(issue_link.border_title, "Issue link")
+            self.assertEqual(
+                issue_link.value,
+                "https://github.com/iamprasadraju/FlowState/issues/1",
+            )
+            self.assertTrue(issue_link.has_class("detail-readonly"))
+            repository_link = app.query_one("#detail-repository", DetailField)
+            self.assertTrue(issue_link.has_class("detail-link"))
+            self.assertTrue(repository_link.has_class("detail-link"))
+            opened_links: list[str] = []
+            app.open_url = lambda url, *, new_tab=True: opened_links.append(url)
+            await pilot.click("#detail-issue-link")
+            await pilot.click("#detail-repository")
+            self.assertEqual(opened_links, [ALPHA.link, CONFIG.repo_url])
             self.assertEqual(app.query_one("#detail-created", DetailField).value, "2026-01-01")
             self.assertEqual(app.query_one("#detail-updated", DetailField).value, "2026-01-05")
             self.assertTrue(app.query_one("#details-scroll", VerticalScroll).display)
@@ -342,6 +378,7 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
                     "#filter-project",
                     "#filter-state",
                     "#filter-priority",
+                    "#filter-type",
                 )
             ]
             secondary = [
@@ -564,6 +601,7 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
             await wait_for(pilot, lambda: is_ready(app, "a"), message="initial issue")
             state_filter = app.query_one("#filter-state", Select)
             priority_filter = app.query_one("#filter-priority", Select)
+            type_filter = app.query_one("#filter-type", Select)
             sort_select = app.query_one("#filter-sort", Select)
             query_input = app.query_one("#filter-query", Input)
             reset_button = app.query_one("#filter-reset", Button)
@@ -572,12 +610,14 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
 
             state_filter.value = "done"
             priority_filter.value = "p3"
+            type_filter.value = "study"
             sort_select.value = "priority"
             query_input.value = "gamma"
             await wait_for(
                 pilot,
                 lambda: state_filter.value == "done"
                 and priority_filter.value == "p3"
+                and type_filter.value == "study"
                 and sort_select.value == "priority"
                 and query_input.value == "gamma"
                 and visible_ids(app) == ["c"],
@@ -589,6 +629,7 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
                 pilot,
                 lambda: state_filter.value == ALL_FILTER
                 and priority_filter.value == ALL_FILTER
+                and type_filter.value == ALL_FILTER
                 and sort_select.value == "default"
                 and query_input.value == ""
                 and visible_ids(app) == ["a", "b", "c"]
@@ -597,6 +638,34 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
                 message="filters reset",
             )
             self.assertFalse(query_input.has_class("-invalid"))
+
+            state_filter.value = "done"
+            priority_filter.value = "p3"
+            type_filter.value = "study"
+            sort_select.value = "priority"
+            query_input.value = "gamma"
+            await wait_for(
+                pilot,
+                lambda: visible_ids(app) == ["c"],
+                message="filters reapplied",
+            )
+            await pilot.press("shift+r")
+            await wait_for(
+                pilot,
+                lambda: state_filter.value == ALL_FILTER
+                and priority_filter.value == ALL_FILTER
+                and type_filter.value == ALL_FILTER
+                and sort_select.value == "default"
+                and query_input.value == ""
+                and visible_ids(app) == ["a", "b", "c"]
+                and is_ready(app, "c")
+                and app.focused is app.query_one(IssueTable),
+                message="keyboard reset",
+            )
+            self.assertEqual(
+                app.query_one("#filter-reset-frame", Vertical).border_subtitle,
+                "(⇧r)",
+            )
 
     async def test_fuzzy_search_matches_issue_content_and_reuses_cache(self) -> None:
         backend = FakeBackend()
@@ -612,6 +681,13 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
             await wait_for(pilot, lambda: is_ready(app, "a"), message="initial issue")
             query_input = app.query_one("#filter-query", Input)
             self.assertEqual(query_input.border_title, "Search")
+
+            query_input.value = "triage"
+            await wait_for(
+                pilot,
+                lambda: visible_ids(app) == ["a"] and is_ready(app, "a"),
+                message="fuzzy tag search",
+            )
 
             query_input.value = "qk mrkr"
             await wait_for(
@@ -652,6 +728,7 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
         async with app.run_test(size=(140, 40)) as pilot:
             await wait_for(pilot, lambda: is_ready(app, "a"), message="initial issue")
             priority_filter = app.query_one("#filter-priority", Select)
+            type_filter = app.query_one("#filter-type", Select)
             sort_select = app.query_one("#filter-sort", Select)
             table = app.query_one(IssueTable)
 
@@ -667,6 +744,20 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
                 pilot,
                 lambda: visible_ids(app) == ["a", "b", "c"] and is_ready(app, "b"),
                 message="cleared priority filter",
+            )
+
+            type_filter.value = "feature"
+            await wait_for(
+                pilot,
+                lambda: visible_ids(app) == ["b"] and is_ready(app, "b"),
+                message="type filter",
+            )
+
+            type_filter.value = ALL_FILTER
+            await wait_for(
+                pilot,
+                lambda: visible_ids(app) == ["a", "b", "c"] and is_ready(app, "b"),
+                message="cleared type filter",
             )
 
             sort_select.value = "date_desc"
@@ -821,9 +912,55 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(backend.summaries[0].priority, "p3")
 
+            issue_type = app.query_one("#detail-type", Select)
+            issue_type.value = "study"
+            title, message = await answer_confirmation(pilot, app, key="n")
+            self.assertEqual(title, "Change type?")
+            self.assertEqual(message, "Change type from fix to study?")
+            await wait_for(
+                pilot,
+                lambda: issue_type.value == "fix"
+                and details.values["Type"] == "fix"
+                and is_ready(app, "a"),
+                message="type change cancelled",
+            )
+            self.assertEqual(backend.summaries[0].type, "fix")
+
+            issue_type.value = "study"
+            title, message = await answer_confirmation(pilot, app)
+            self.assertEqual(title, "Change type?")
+            self.assertEqual(message, "Change type from fix to study?")
+            await wait_for(
+                pilot,
+                lambda: backend.update_issue_calls[-1] == ("a", {"type": "study"})
+                and details.values["Type"] == "study"
+                and issue_type.value == "study"
+                and is_ready(app, "a"),
+                message="type update",
+            )
+            self.assertEqual(backend.summaries[0].type, "study")
+
             due.focus()
             due.value = "2026-02-01"
             await pilot.press("enter")
+            title, message = await answer_confirmation(pilot, app, key="n")
+            self.assertEqual(title, "Change due date?")
+            self.assertEqual(message, "Change due date from 2026-01-10 to 2026-02-01?")
+            await wait_for(
+                pilot,
+                lambda: due.value == "2026-01-10"
+                and details.values["Due date"] == "2026-01-10"
+                and is_ready(app, "a"),
+                message="due change cancelled",
+            )
+            self.assertEqual(backend.update_issue_calls[-1], ("a", {"type": "study"}))
+
+            due.focus()
+            due.value = "2026-02-01"
+            await pilot.press("enter")
+            title, message = await answer_confirmation(pilot, app)
+            self.assertEqual(title, "Change due date?")
+            self.assertEqual(message, "Change due date from 2026-01-10 to 2026-02-01?")
             await wait_for(
                 pilot,
                 lambda: backend.update_issue_calls[-1]
@@ -846,12 +983,16 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
                 and due.has_class("-invalid"),
                 message="invalid due date",
             )
+            self.assertIsNone(confirm_for(app))
             self.assertEqual(backend.update_issue_calls, calls_before)
 
             due.value = ""
             due.focus()
             await pilot.pause()
             await pilot.press("enter")
+            title, message = await answer_confirmation(pilot, app, key="click")
+            self.assertEqual(title, "Change due date?")
+            self.assertEqual(message, "Change due date from 2026-02-01 to —?")
             await wait_for(
                 pilot,
                 lambda: backend.update_issue_calls[-1] == ("a", {"due": None})
@@ -870,11 +1011,15 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
             await wait_for(pilot, lambda: is_ready(app, "a"), message="initial issue")
             status = app.query_one("#detail-status", Select)
             priority = app.query_one("#detail-priority", Select)
+            issue_type = app.query_one("#detail-type", Select)
             filter_state = app.query_one("#filter-state", Select)
             filter_priority = app.query_one("#filter-priority", Select)
             self.assertIn("open", select_values(status))
             self.assertIn("closed", select_values(status))
             self.assertIn("p1", select_values(priority))
+            self.assertIn("fix", select_values(issue_type))
+            self.assertIn("feature", select_values(issue_type))
+            self.assertIn("study", select_values(issue_type))
 
             status.value = "done"
             await answer_confirmation(pilot, app)
@@ -1456,19 +1601,19 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
             themes = list(app.available_themes)
             self.assertEqual(app.theme, themes[0])
             self.assertEqual(themes[0], "textual-dark")
-            self.assertEqual(app.screen.styles.background.hex, "#17181F")
+            self.assertEqual(app.screen.styles.background.hex, "#0A0A0A")
 
             for expected in themes[1:]:
                 await pilot.press("d")
                 await pilot.pause()
                 self.assertEqual(app.theme, expected)
                 if expected != "textual-dark":
-                    self.assertNotEqual(app.screen.styles.background.hex, "#17181F")
+                    self.assertNotEqual(app.screen.styles.background.hex, "#0A0A0A")
 
             await pilot.press("d")
             await pilot.pause()
             self.assertEqual(app.theme, "textual-dark")
-            self.assertEqual(app.screen.styles.background.hex, "#17181F")
+            self.assertEqual(app.screen.styles.background.hex, "#0A0A0A")
 
 
 if __name__ == "__main__":

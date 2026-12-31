@@ -28,6 +28,8 @@ class IssueSummary:
     title: str
     state: str = ""
     priority: str = ""
+    type: str = ""
+    link: str = ""
     tags: tuple[str, ...] = ()
     date: date | None = None
     updated: date | None = None
@@ -75,5 +77,5 @@ class FlowBackend(Protocol):
         issue_id: str,
         changes: Mapping[str, str | date | None],
     ) -> IssueSummary:
-        """Update editable metadata (`state`, `priority`, `due`) and return it."""
+        """Update editable metadata (`state`, `priority`, `type`, `due`) and return it."""
         ...

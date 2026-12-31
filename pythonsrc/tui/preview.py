@@ -38,35 +38,45 @@ class PreviewBackend:
                     title="Design the Flow State workbench",
                     state="open",
                     priority="p1",
+                    type="feature",
+                    link="https://github.com/iamprasadraju/FlowState/issues/1",
                     tags=("tui", "design"),
                     date=date(2026, 12, 30),
                     updated=date(2026, 12, 30),
                     due=date(2027, 1, 15),
                 ),
-                markdown="""# Design the Flow State workbench
+                markdown="""## Overview
 
 The workbench brings project context, issue browsing, and Markdown reading
 into a single terminal screen.
-
-## Goals
-
-- Keep project metadata visible above the workspace.
-- Make every issue reachable with a mouse click or the keyboard.
-- Render each issue's Markdown body without leaving the TUI.
-
-## Layout sketch
 
 | Region | Purpose |
 | --- | --- |
 | Top strip | Project metadata and filters |
 | Left pane | Work items table |
-| Right pane | Issue info and details |
+| Right pane | Issue metadata and section tabs |
 
 > The list selects; the detail pane reads.
+
+## Tasks
 
 - [x] Config and info panels
 - [x] Clickable issue list
 - [ ] Backend wiring
+
+## Research
+
+- Keep project metadata visible above the workspace.
+- Make every issue reachable with a mouse click or the keyboard.
+- Render each issue's Markdown sections without leaving the TUI.
+
+## Notes
+
+Each issue follows the default template sections.
+
+## References
+
+- [Flow State repository](https://github.com/iamprasadraju/FlowState)
 """,
             ),
             IssueDetail(
@@ -75,19 +85,26 @@ into a single terminal screen.
                     title="Render Markdown issue bodies",
                     state="in-progress",
                     priority="p2",
+                    type="fix",
+                    link="https://github.com/iamprasadraju/FlowState/issues/2",
                     tags=("markdown", "tui"),
                     date=date(2026, 12, 29),
                     updated=date(2026, 12, 30),
                     due=date(2027, 1, 10),
                 ),
-                markdown="""## Rendering checklist
+                markdown="""## Overview
 
-Issue bodies use GitHub-flavored Markdown. The detail pane should handle:
+Issue bodies use GitHub-flavored Markdown. The issue pane should render each
+default template section in its own tab.
+
+## Tasks
 
 1. Headings, paragraphs, and inline `code`
 2. Bullet and numbered lists
 3. Fenced code blocks
 4. Tables, quotes, and links
+
+## Research
 
 ```python
 snapshot = backend.load_project()
@@ -96,6 +113,15 @@ detail = backend.load_issue(snapshot.issues[0].id)
 
 Selecting another issue should replace the document and reset the scroll
 position to the top.
+
+## Notes
+
+Shared Markdown rendering stays consistent between section tabs and the
+readme overlay.
+
+## References
+
+- [GitHub Flavored Markdown](https://github.github.com/gfm/)
 """,
             ),
             IssueDetail(
@@ -104,10 +130,21 @@ position to the top.
                     title="Draft release checklist",
                     state="open",
                     priority="p3",
+                    type="study",
+                    link="https://github.com/iamprasadraju/FlowState/issues/3",
                     tags=("release",),
                     date=date(2026, 12, 28),
                 ),
-                markdown="",
+                markdown="""## Overview
+
+## Tasks
+
+## Research
+
+## Notes
+
+## References
+""",
             ),
         )
         self._details = {detail.summary.id: detail for detail in self._issues}
@@ -179,7 +216,7 @@ position to the top.
             raise FlowBackendError(f"Issue not found: {issue_id}")
         updates: dict[str, object] = {}
         for field, value in changes.items():
-            if field in ("state", "priority"):
+            if field in ("state", "priority", "type"):
                 if not isinstance(value, str) or not value.strip():
                     raise FlowBackendError(f"Invalid {field}: {value!r}")
                 updates[field] = value.strip()
