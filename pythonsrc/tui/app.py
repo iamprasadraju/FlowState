@@ -8,8 +8,9 @@ from typing import Any, TypeVar
 from textual import work
 from textual.app import App, ComposeResult, SuspendNotSupported
 from textual.binding import Binding
-from textual.widgets import Header
+from textual.widgets import Header, Static
 
+from .clock import FlipClockOverlay, FlipClockState
 from .confirm import ConfirmDialog
 from .contracts import (
     FlowBackend,
@@ -52,6 +53,7 @@ class FlowTUI(App[None]):
         Binding("P,shift+p", "focus_detail_priority", "Detail priority", show=False),
         Binding("R,shift+r", "reset_filters", "Reset filters", show=False),
         Binding("d", "cycle_theme", "Theme", show=False),
+        Binding("c", "open_clock", "Clock"),
         Binding("r", "refresh", "Refresh"),
         Binding("q", "quit", "Quit"),
     ]
@@ -78,6 +80,9 @@ class FlowTUI(App[None]):
         self._active_overlay: ReadmeOverlay | None = None
         self._overlay_token = 0
         self._confirm_dialog: ConfirmDialog | None = None
+        self._clock_state = FlipClockState()
+        self._clock_overlay: FlipClockOverlay | None = None
+        self._clock_timer = None
 
         self._filter_bar: FilterBar
         self._table_pane: IssueTablePane
@@ -103,7 +108,11 @@ class FlowTUI(App[None]):
         self._request_project_load(refresh=False)
 
     def _modal_open(self) -> bool:
-        return self._active_overlay is not None or self._confirm_dialog is not None
+        return (
+            self._active_overlay is not None
+            or self._confirm_dialog is not None
+            or self._clock_overlay is not None
+        )
 
     def action_refresh(self) -> None:
         if self._modal_open():
@@ -158,6 +167,50 @@ class FlowTUI(App[None]):
         except ValueError:
             index = -1
         self.theme = themes[(index + 1) % len(themes)]
+
+    def action_open_clock(self) -> None:
+        if self._modal_open():
+            return
+        self._cancel_clock_notice()
+        overlay = FlipClockOverlay(self._clock_state)
+        self._clock_overlay = overlay
+        self.push_screen(
+            overlay,
+            callback=lambda result, active=overlay: self._on_clock_closed(active),
+        )
+
+    def _on_clock_closed(self, overlay: FlipClockOverlay) -> None:
+        if self._clock_overlay is overlay:
+            self._clock_overlay = None
+        self._schedule_clock_notice()
+        self._table_pane.focus_table()
+
+    def _schedule_clock_notice(self) -> None:
+        self._cancel_clock_notice()
+        if (
+            self._clock_state.mode == "countdown"
+            and self._clock_state.running
+        ):
+            remaining = self._clock_state.remaining_seconds()
+            if remaining > 0:
+                self._clock_timer = self.set_timer(
+                    remaining,
+                    self._on_clock_finished,
+                )
+        elif self._clock_state.consume_finished_notice():
+            self.bell()
+            self._set_status("Timer finished!")
+
+    def _cancel_clock_notice(self) -> None:
+        if self._clock_timer is not None:
+            self._clock_timer.stop()
+            self._clock_timer = None
+
+    def _on_clock_finished(self) -> None:
+        self._clock_timer = None
+        if self._clock_state.consume_finished_notice():
+            self.bell()
+            self._set_status("Timer finished!")
 
     def on_filter_bar_changed(self, event: FilterBar.Changed) -> None:
         event.stop()

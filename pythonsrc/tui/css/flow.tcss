@@ -27,8 +27,26 @@ FlowFooter FooterKey#footer-theme {
 #filter-bar {
     width: 1fr;
     height: auto;
-    padding: 0 1;
+    padding: 0 1 0 0;
     background: $background;
+    layout: horizontal;
+}
+
+#filter-logo {
+    width: 44;
+    height: 6;
+    padding: 1 1 0 0;
+    color: $foreground;
+    background: transparent;
+    text-style: bold;
+    content-align: center middle;
+}
+
+#filter-fields {
+    width: 1fr;
+    height: auto;
+    padding: 0;
+    background: transparent;
 }
 
 .filter-row {
@@ -475,4 +493,87 @@ FlowFooter FooterKey#footer-theme {
 #confirm-cancel:focus,
 #confirm-ok:focus {
     text-style: none;
+}
+
+#clock-overlay {
+    align: center middle;
+    background: $background 75%;
+}
+
+#clock-window {
+    width: auto;
+    min-width: 66;
+    max-width: 96%;
+    height: auto;
+    border: round #5a5a5a;
+    border-title-color: $text-primary;
+    border-subtitle-color: #ff9f1c;
+    border-subtitle-align: right;
+    background: $surface;
+    padding: 1 2 0 2;
+    align-horizontal: center;
+}
+
+.clock-meta {
+    width: 100%;
+    height: 1;
+    content-align: center middle;
+    margin: 0 0 1 0;
+}
+
+#clock-cards {
+    width: 100%;
+    height: auto;
+    align-horizontal: center;
+    align-vertical: middle;
+}
+
+.flip-card {
+    width: 9;
+    height: 7;
+    border: round #5a5a5a;
+    background: #151515;
+    padding: 0;
+    margin: 0 0;
+    content-align: center middle;
+}
+
+.flip-colon {
+    width: 3;
+    height: 7;
+    padding: 1 0;
+    content-align: center middle;
+    background: transparent;
+}
+
+.clock-compact {
+    width: 100%;
+    height: 3;
+    content-align: center middle;
+}
+
+.clock-progress {
+    width: 100%;
+    height: 1;
+    content-align: center middle;
+    margin: 1 0 1 0;
+}
+
+#clock-actions {
+    width: 100%;
+    height: 2;
+    background: transparent;
+    border-top: solid #5a5a5a;
+    padding: 0;
+    margin: 0;
+    layout: horizontal;
+}
+
+.clock-hint {
+    width: 100%;
+    height: 1;
+    content-align: center middle;
+    color: $text-muted;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
 }

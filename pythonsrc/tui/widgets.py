@@ -8,7 +8,7 @@ from datetime import date
 from rich.text import Text
 from textual import events, on
 from textual.app import ComposeResult
-from textual.containers import HorizontalGroup, ItemGrid, Vertical, VerticalScroll
+from textual.containers import Horizontal, HorizontalGroup, ItemGrid, Vertical, VerticalScroll
 from textual.binding import Binding
 from textual.message import Message
 from textual.widgets import (
@@ -245,7 +245,7 @@ class FilterInput(Input):
             self.border_subtitle = f"({shortcut})"
 
 
-class FilterBar(Vertical):
+class FilterBar(Horizontal):
     class Changed(Message):
         pass
 
@@ -256,43 +256,54 @@ class FilterBar(Vertical):
         super().__init__(id="filter-bar")
 
     def compose(self) -> ComposeResult:
-        with ItemGrid(classes="filter-row", id="filter-row-primary"):
-            yield FilterStatic("Project", id="filter-project")
-            yield FilterSelect("Status", id="filter-state", shortcut="f")
-            yield FilterSelect("Priority", id="filter-priority", shortcut="p")
-            yield FilterSelect(
-                "Type",
-                id="filter-type",
-                options=[
-                    ("All", ALL_FILTER),
-                    *((issue_type, issue_type) for issue_type in ISSUE_TYPES),
-                ],
-                prompt="Type",
-            )
-        with ItemGrid(classes="filter-row", id="filter-row-secondary"):
-            yield FilterInput(
-                "Search",
-                id="filter-query",
-                placeholder="Fuzzy search issues...",
-                shortcut="s",
-            )
-            yield FilterSelect(
-                "Sort",
-                id="filter-sort",
-                options=SORT_OPTIONS,
-                prompt="Sort",
-                shortcut="t",
-            )
-            reset_frame = Vertical(classes="reset-frame", id="filter-reset-frame")
-            reset_frame.border_subtitle = "(⇧r)"
-            with reset_frame:
-                yield Button(
-                    "Reset",
-                    id="filter-reset",
-                    classes="reset-button",
-                    variant="warning",
-                    flat=True,
+        yield Static(
+            "▀▀▀▀▀▀▀ ▀▀        ▀▀▀▀▀   ▀▀     ▀▀\n"
+            "▀▀      ▀▀       ▀▀   ▀▀  ▀▀  ▀  ▀▀\n"
+            "▀▀▀▀▀   ▀▀      ▀▀▀   ▀▀▀ ▀▀ ▀▀▀ ▀▀\n"
+            "▀▀      ▀▀       ▀▀   ▀▀  ▀▀▀▀ ▀▀▀▀\n"
+            "▀▀      ▀▀▀▀▀▀▀   ▀▀▀▀▀    ▀▀   ▀▀ ",
+            id="filter-logo",
+            classes="filter-logo",
+            markup=False,
+        )
+        with Vertical(id="filter-fields"):
+            with ItemGrid(classes="filter-row", id="filter-row-primary"):
+                yield FilterStatic("Project", id="filter-project")
+                yield FilterSelect("Status", id="filter-state", shortcut="f")
+                yield FilterSelect("Priority", id="filter-priority", shortcut="p")
+                yield FilterSelect(
+                    "Type",
+                    id="filter-type",
+                    options=[
+                        ("All", ALL_FILTER),
+                        *((issue_type, issue_type) for issue_type in ISSUE_TYPES),
+                    ],
+                    prompt="Type",
                 )
+            with ItemGrid(classes="filter-row", id="filter-row-secondary"):
+                yield FilterInput(
+                    "Search",
+                    id="filter-query",
+                    placeholder="Fuzzy search issues...",
+                    shortcut="s",
+                )
+                yield FilterSelect(
+                    "Sort",
+                    id="filter-sort",
+                    options=SORT_OPTIONS,
+                    prompt="Sort",
+                    shortcut="t",
+                )
+                reset_frame = Vertical(classes="reset-frame", id="filter-reset-frame")
+                reset_frame.border_subtitle = "(⇧r)"
+                with reset_frame:
+                    yield Button(
+                        "Reset",
+                        id="filter-reset",
+                        classes="reset-button",
+                        variant="warning",
+                        flat=True,
+                    )
 
     def populate(
         self,
