@@ -884,11 +884,11 @@ class IssueDetailsPane(Vertical):
                             field_id="detail-due",
                             placeholder="YYYY-MM-DD",
                         )
-                        yield DetailField(
+                        yield DetailInput(
                             "Issue link",
                             field_id="detail-issue-link",
                             span=2,
-                            link=True,
+                            placeholder="https://...",
                         )
                         yield DetailField(
                             "Repository",
@@ -975,7 +975,6 @@ class IssueDetailsPane(Vertical):
                 summary.updated.isoformat() if summary.updated is not None else "",
                 "",
             ),
-            ("Issue link", "detail-issue-link", summary.link, ""),
             ("Repository", "detail-repository", config.repo_url, ""),
         ]
         values: dict[str, str] = {}
@@ -983,6 +982,10 @@ class IssueDetailsPane(Vertical):
             field = self.query_one(f"#{field_id}", DetailField)
             field.set_value(value, style=style)
             values[label] = field.value
+
+        issue_link_input = self.query_one("#detail-issue-link", DetailInput)
+        issue_link_input.value = summary.link
+        issue_link_input.remove_class("-invalid")
 
         self.query_one("#detail-status", DetailSelect).set_choices(
             states,
@@ -1003,6 +1006,7 @@ class IssueDetailsPane(Vertical):
         values["Priority"] = summary.priority.strip() or "—"
         values["Type"] = summary.type.strip() or "—"
         values["Due date"] = summary.due.isoformat() if summary.due is not None else "—"
+        values["Issue link"] = summary.link or "—"
         self.values = values
 
         self._render_sections()
@@ -1119,6 +1123,7 @@ class IssueDetailsPane(Vertical):
         self.query_one("#detail-priority", DetailSelect).disabled = busy
         self.query_one("#detail-type", DetailSelect).disabled = busy
         self.query_one("#detail-due", DetailInput).disabled = busy
+        self.query_one("#detail-issue-link", DetailInput).disabled = busy
 
     @on(Select.Changed, "#detail-status")
     @on(Select.Changed, "#detail-priority")
@@ -1175,6 +1180,27 @@ class IssueDetailsPane(Vertical):
 
     @on(Input.Changed, "#detail-due")
     def _on_due_changed(self, event: Input.Changed) -> None:
+        event.input.remove_class("-invalid")
+
+    @on(Input.Submitted, "#detail-issue-link")
+    def _on_issue_link_submitted(self, event: Input.Submitted) -> None:
+        event.stop()
+        summary = self.current_summary
+        if summary is None or self._busy:
+            return
+        raw = event.input.value.strip()
+        if not raw:
+            link: str = ""
+        else:
+            link = raw
+        event.input.remove_class("-invalid")
+        if link == summary.link:
+            event.input.value = link
+            return
+        self.post_message(self.FieldChanged(summary.id, "link", link))
+
+    @on(Input.Changed, "#detail-issue-link")
+    def _on_issue_link_changed(self, event: Input.Changed) -> None:
         event.input.remove_class("-invalid")
 
     def _reset_scroll(self) -> None:

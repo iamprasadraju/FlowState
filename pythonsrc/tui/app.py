@@ -248,7 +248,7 @@ class FlowTUI(App[None]):
             or event.issue_id != self.selected_issue_id
         ):
             return
-        if event.field in ("state", "priority", "type", "due"):
+        if event.field in ("state", "priority", "type", "due", "link"):
             if event.field == "due":
                 if event.value is not None and not isinstance(event.value, date):
                     return
@@ -319,6 +319,7 @@ class FlowTUI(App[None]):
             "priority": "priority",
             "type": "type",
             "due": "due date",
+            "link": "issue link",
         }
         label = labels[field]
         if field == "state":
@@ -327,6 +328,8 @@ class FlowTUI(App[None]):
             current = summary.priority
         elif field == "type":
             current = summary.type
+        elif field == "link":
+            current = summary.link or "—"
         else:
             current = summary.due.isoformat() if summary.due is not None else "—"
         value_text = (

@@ -344,21 +344,18 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
                 app.query_one("#detail-tags", DetailField).value,
                 "ui, triage",
             )
-            issue_link = app.query_one("#detail-issue-link", DetailField)
+            issue_link = app.query_one("#detail-issue-link", Input)
             self.assertEqual(issue_link.border_title, "Issue link")
             self.assertEqual(
                 issue_link.value,
                 "https://github.com/iamprasadraju/FlowState/issues/1",
             )
-            self.assertTrue(issue_link.has_class("detail-readonly"))
             repository_link = app.query_one("#detail-repository", DetailField)
-            self.assertTrue(issue_link.has_class("detail-link"))
             self.assertTrue(repository_link.has_class("detail-link"))
             opened_links: list[str] = []
             app.open_url = lambda url, *, new_tab=True: opened_links.append(url)
-            await pilot.click("#detail-issue-link")
             await pilot.click("#detail-repository")
-            self.assertEqual(opened_links, [ALPHA.link, CONFIG.repo_url])
+            self.assertEqual(opened_links, [CONFIG.repo_url])
             self.assertEqual(app.query_one("#detail-created", DetailField).value, "2026-01-01")
             self.assertEqual(app.query_one("#detail-updated", DetailField).value, "2026-01-05")
             self.assertTrue(app.query_one("#details-scroll", VerticalScroll).display)
