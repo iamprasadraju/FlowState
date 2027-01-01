@@ -10,12 +10,13 @@ import unittest
 from collections.abc import Callable, Mapping
 from contextlib import contextmanager
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
 from textual.containers import Vertical, VerticalScroll
 from textual.widgets import Button, Footer, Header, Input, Markdown, Select, Static, TabbedContent
+from textual.widgets._tabbed_content import ContentTabs
 
 from tui.app import FlowTUI
 from tui.confirm import ConfirmDialog
@@ -31,12 +32,24 @@ from tui.preview import PreviewBackend
 from tui.readme import ReadmeOverlay
 from tui.widgets import (
     ALL_FILTER,
+    DUE_ROW_BACKGROUNDS,
+    DUE_ROW_BACKGROUNDS_LIGHT,
+    EXACT_GREEN,
+    EXACT_RED,
+    ORANGE,
+    PRIORITY_STYLES_LIGHT,
+    STATE_STYLES_LIGHT,
+    TYPE_STYLES,
+    TYPE_STYLES_LIGHT,
     DetailField,
+    DetailSelect,
     FilterBar,
     FilterStatic,
     IssueDetailsPane,
     IssueTable,
     IssueTablePane,
+    due_sort_key,
+    due_urgency,
 )
 
 CONFIG = ProjectConfig(
@@ -259,15 +272,16 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(sort_filter.value, "default")
             self.assertEqual(query_input.value, "")
             self.assertEqual(state_filter.border_title, "Status")
-            self.assertEqual(state_filter.border_subtitle, "(f)")
+            self.assertEqual(state_filter.border_subtitle, "(u)")
             self.assertEqual(priority_filter.border_subtitle, "(p)")
             self.assertEqual(type_filter.border_title, "Type")
+            self.assertEqual(type_filter.border_subtitle, "(t)")
             self.assertEqual(
                 select_values(type_filter),
                 [ALL_FILTER, "fix", "feature", "study"],
             )
             self.assertEqual(query_input.border_subtitle, "(s)")
-            self.assertEqual(sort_filter.border_subtitle, "(t)")
+            self.assertEqual(sort_filter.border_subtitle, "(f)")
             self.assertEqual(
                 str(app.query_one("#filter-reset", Button).label),
                 "Reset",
@@ -305,10 +319,11 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
 
             table_pane = app.query_one(IssueTablePane)
             self.assertEqual(table_pane.border_title, "All Issues")
-            self.assertEqual(table_pane.border_subtitle, "3 issues · Ready (i)")
+            self.assertEqual(table_pane.border_subtitle, "3 issues · Ready (a)")
 
             details_pane = app.query_one(IssueDetailsPane)
             self.assertEqual(details_pane.border_title, "Details")
+            self.assertEqual(details_pane.border_subtitle, "(i)")
             self.assertIsNotNone(details_pane.current_summary)
             self.assertEqual(details_pane.current_summary.id, "a")
             self.assertEqual(
@@ -325,7 +340,7 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
                     "Last Update": "2026-01-05",
                     "Due date": "2026-01-10",
                     "Repository": "https://github.com/iamprasadraju/FlowState",
-                    "Issue link": "https://github.com/iamprasadraju/FlowState/issues/1",
+                    "Issue link": "https://github.com/iamprasadraju/FlowState/issues/a",
                 },
             )
             self.assertEqual(len(app.query("#detail-project")), 0)
@@ -344,18 +359,27 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
                 app.query_one("#detail-tags", DetailField).value,
                 "ui, triage",
             )
-            issue_link = app.query_one("#detail-issue-link", Input)
+            issue_link = app.query_one("#detail-issue-link", DetailField)
             self.assertEqual(issue_link.border_title, "Issue link")
+            self.assertTrue(issue_link.has_class("detail-readonly"))
+            self.assertTrue(issue_link.has_class("detail-link"))
             self.assertEqual(
                 issue_link.value,
-                "https://github.com/iamprasadraju/FlowState/issues/1",
+                "https://github.com/iamprasadraju/FlowState/issues/a",
             )
             repository_link = app.query_one("#detail-repository", DetailField)
             self.assertTrue(repository_link.has_class("detail-link"))
             opened_links: list[str] = []
             app.open_url = lambda url, *, new_tab=True: opened_links.append(url)
+            await pilot.click("#detail-issue-link")
             await pilot.click("#detail-repository")
-            self.assertEqual(opened_links, [CONFIG.repo_url])
+            self.assertEqual(
+                opened_links,
+                [
+                    "https://github.com/iamprasadraju/FlowState/issues/a",
+                    CONFIG.repo_url,
+                ],
+            )
             self.assertEqual(app.query_one("#detail-created", DetailField).value, "2026-01-01")
             self.assertEqual(app.query_one("#detail-updated", DetailField).value, "2026-01-05")
             self.assertTrue(app.query_one("#details-scroll", VerticalScroll).display)
@@ -539,7 +563,7 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(table.row_count, 1)
             self.assertEqual(table.cursor_row, 0)
-            self.assertEqual(table_pane.border_subtitle, "1 of 3 · Ready (i)")
+            self.assertEqual(table_pane.border_subtitle, "1 of 3 · Ready (a)")
             self.assertEqual(app.query_one(IssueDetailsPane).values["Status"], "done")
             self.assertEqual(backend.load_issue_calls, [])
 
@@ -570,7 +594,7 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
                 and app.status == "Ready",
                 message="empty filtered result",
             )
-            self.assertEqual(table_pane.border_subtitle, "0 of 3 · Ready (i)")
+            self.assertEqual(table_pane.border_subtitle, "0 of 3 · Ready (a)")
             self.assertFalse(table.display)
             table_placeholder = app.query_one("#issue-table-placeholder", Static)
             details_placeholder = app.query_one("#details-placeholder", Static)
@@ -661,7 +685,64 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(
                 app.query_one("#filter-reset-frame", Vertical).border_subtitle,
-                "(⇧r)",
+                "(↑r)",
+            )
+
+    async def test_fuzzy_search_ranks_ids_tags_summary_and_avoids_noise(self) -> None:
+        backend = PreviewBackend()
+        app = FlowTUI(backend)
+
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for(pilot, lambda: app._snapshot_loaded, message="preview load")
+            query_input = app.query_one("#filter-query", Input)
+
+            query_input.value = "csv"
+            await wait_for(
+                pilot,
+                lambda: not app._search_preload_running and visible_ids(app) == ["8"],
+                message="csv matches only issue 8",
+            )
+
+            query_input.value = "tmux"
+            await wait_for(
+                pilot,
+                lambda: visible_ids(app) == ["11"],
+                message="tmux matches only issue 11",
+            )
+
+            query_input.value = "tui"
+            await wait_for(
+                pilot,
+                lambda: visible_ids(app) == ["2", "1"],
+                message="tui matches issues 2 and 1 ordered by urgency",
+            )
+
+            query_input.value = "bug"
+            await wait_for(
+                pilot,
+                lambda: set(visible_ids(app)) == {"4", "14", "17"},
+                message="bug matches tagged issues only",
+            )
+
+            query_input.value = "#14"
+            await wait_for(
+                pilot,
+                lambda: visible_ids(app) and visible_ids(app)[0] == "14",
+                message="#14 ranks issue 14 first",
+            )
+
+            query_input.value = "in progress"
+            await wait_for(
+                pilot,
+                lambda: set(visible_ids(app)) == {"2", "5", "11"},
+                message="in progress matches in-progress state",
+            )
+
+            query_input.value = "qk mrkr"
+            await wait_for(
+                pilot,
+                lambda: visible_ids(app) == [],
+                message="unrelated fuzzy query returns no false positives",
             )
 
     async def test_fuzzy_search_matches_issue_content_and_reuses_cache(self) -> None:
@@ -799,7 +880,7 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
             await wait_for(pilot, lambda: is_ready(app, "b"), message="refreshed Beta")
 
             self.assertEqual(app.selected_issue_id, "b")
-            self.assertEqual(app.query_one(IssueTable).cursor_row, 1)
+            self.assertEqual(app.query_one(IssueTable).cursor_row, 0)
             self.assertEqual(
                 app.query_one(IssueDetailsPane).values["Summary"],
                 "Beta revised",
@@ -835,6 +916,42 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(backend.load_issue_calls, ["b"])
             await pilot.press("q")
 
+    async def test_issue_link_auto_generated_and_uneditable(self) -> None:
+        backend = FakeBackend()
+        backend.config = replace(
+            CONFIG,
+            repo_url="https://github.com/iamprasadraju/FlowState/",
+        )
+        app = FlowTUI(backend)
+
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for(pilot, lambda: is_ready(app, "a"), message="initial issue")
+            field = app.query_one("#detail-issue-link", DetailField)
+            self.assertEqual(
+                field.value,
+                "https://github.com/iamprasadraju/FlowState/issues/a",
+            )
+            self.assertTrue(field.has_class("detail-readonly"))
+            self.assertTrue(field.has_class("detail-link"))
+
+            await pilot.press("down")
+            await wait_for(pilot, lambda: is_ready(app, "b"), message="Beta selected")
+            self.assertEqual(
+                field.value,
+                "https://github.com/iamprasadraju/FlowState/issues/b",
+            )
+            self.assertTrue(field.has_class("detail-link"))
+
+            backend.config = replace(CONFIG, repo_url="")
+            await pilot.press("r")
+            await wait_for(
+                pilot,
+                lambda: field.value == "—" and is_ready(app, "b"),
+                message="empty repo url",
+            )
+            self.assertFalse(field.has_class("detail-link"))
+            self.assertEqual(backend.update_issue_calls, [])
+
     async def test_details_editable_fields_update_and_validate(self) -> None:
         backend = FakeBackend()
         app = FlowTUI(backend)
@@ -846,9 +963,13 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
             priority = app.query_one("#detail-priority", Select)
             due = app.query_one("#detail-due", Input)
             self.assertEqual(status.border_title, "Status")
-            self.assertEqual(status.border_subtitle, "(⇧f)")
+            self.assertEqual(status.border_subtitle, "(↑u)")
             self.assertEqual(priority.border_title, "Priority")
-            self.assertEqual(priority.border_subtitle, "(⇧p)")
+            self.assertEqual(priority.border_subtitle, "(↑p)")
+            self.assertEqual(
+                app.query_one("#detail-type", Select).border_subtitle,
+                "(↑t)",
+            )
             self.assertEqual(due.border_title, "Due date")
             self.assertIn("closed", select_values(status))
 
@@ -1013,6 +1134,12 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
             filter_priority = app.query_one("#filter-priority", Select)
             self.assertIn("open", select_values(status))
             self.assertIn("closed", select_values(status))
+            self.assertIn("cancelled", select_values(status))
+            self.assertIn("in-review", select_values(status))
+            self.assertIn("cancelled", select_values(filter_state))
+            self.assertIn("in-review", select_values(filter_state))
+            self.assertIn("p0", select_values(priority))
+            self.assertIn("p0", select_values(filter_priority))
             self.assertIn("p1", select_values(priority))
             self.assertIn("fix", select_values(issue_type))
             self.assertIn("feature", select_values(issue_type))
@@ -1113,7 +1240,7 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
 
             self.assertEqual(visible_ids(app), [])
             self.assertEqual(app.query_one("#filter-project", FilterStatic).value, "Flow State")
-            self.assertEqual(app.query_one(IssueTablePane).border_subtitle, "0 issues · Ready (i)")
+            self.assertEqual(app.query_one(IssueTablePane).border_subtitle, "0 issues · Ready (a)")
 
             table = app.query_one(IssueTable)
             table_placeholder = app.query_one("#issue-table-placeholder", Static)
@@ -1148,7 +1275,7 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(
                 app.query_one(IssueTablePane).border_subtitle,
-                "Error - press r (i)",
+                "Error - press r (a)",
             )
             table_placeholder = app.query_one("#issue-table-placeholder", Static)
             details_placeholder = app.query_one("#details-placeholder", Static)
@@ -1422,7 +1549,7 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
 
             self.assertEqual(app.selected_issue_id, "a")
             self.assertEqual(app.query_one(IssueTable).row_count, 3)
-            self.assertEqual(app.query_one(IssueTablePane).border_subtitle, "3 issues · Refresh failed - press r (i)")
+            self.assertEqual(app.query_one(IssueTablePane).border_subtitle, "3 issues · Refresh failed - press r (a)")
             self.assertEqual(app.query_one("#filter-project", FilterStatic).value, "Flow State")
             self.assertTrue(app.query_one("#details-scroll", VerticalScroll).display)
             self.assertEqual(app.query_one(IssueDetailsPane).values["Summary"], "Alpha")
@@ -1454,7 +1581,7 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
             )
             self.assertIs(app.focused, table)
 
-            await pilot.press("f")
+            await pilot.press("u")
             await pilot.pause()
             self.assertIs(app.focused, state_filter)
             table.focus()
@@ -1466,9 +1593,17 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
             table.focus()
             await pilot.pause()
 
+            type_filter = app.query_one("#filter-type", Select)
+            await pilot.press("t")
+            await pilot.pause()
+            self.assertIs(app.focused, type_filter)
+            table.focus()
+            await pilot.pause()
+
             detail_status = app.query_one("#detail-status", Select)
             detail_priority = app.query_one("#detail-priority", Select)
-            await pilot.press("F")
+            detail_type = app.query_one("#detail-type", Select)
+            await pilot.press("U")
             await pilot.pause()
             self.assertIs(app.focused, detail_status)
             table.focus()
@@ -1477,11 +1612,29 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
             await pilot.press("shift+p")
             await pilot.pause()
             self.assertIs(app.focused, detail_priority)
+            table.focus()
+            await pilot.pause()
+
+            await pilot.press("shift+t")
+            await pilot.pause()
+            self.assertIs(app.focused, detail_type)
+
             await pilot.press("i")
+            await pilot.pause()
+            tabs = app.query_one("#issue-tabs ContentTabs", ContentTabs)
+            self.assertIs(app.focused, tabs)
+            await pilot.press("right")
+            await pilot.pause()
+            self.assertEqual(
+                app.query_one("#issue-tabs", TabbedContent).active,
+                "tab-overview",
+            )
+
+            await pilot.press("a")
             await pilot.pause()
             self.assertIs(app.focused, table)
 
-            await pilot.press("t")
+            await pilot.press("f")
             await pilot.pause()
             self.assertIs(app.focused, sort_select)
             table.focus()
@@ -1544,6 +1697,211 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
                     message="status reset to hint",
                 )
                 await pilot.press("q")
+
+    async def test_dynamic_due_sorting_and_row_backgrounds(self) -> None:
+        today = date.today()
+        urgent = IssueSummary(id="u", title="Urgent", state="open", priority="p1", type="fix", due=today + timedelta(days=3))
+        overdue = IssueSummary(id="o", title="Overdue", state="closed", priority="p2", type="feature", due=today - timedelta(days=2))
+        soon = IssueSummary(id="s", title="Soon", state="in-progress", priority="p3", type="study", due=today + timedelta(days=10))
+        edge_soon = IssueSummary(id="e", title="EdgeSoon", state="open", priority="p2", type="fix", due=today + timedelta(days=15))
+        later = IssueSummary(id="l", title="Later", state="open", priority="p3", type="feature", due=today + timedelta(days=25))
+        none_due = IssueSummary(id="n", title="Unscheduled", state="open", priority="p3", type="study", due=None)
+        backend = FakeBackend()
+        backend.summaries = [none_due, later, soon, urgent, edge_soon, overdue]
+        backend.details = {item.id: IssueDetail(item, "") for item in backend.summaries}
+        app = FlowTUI(backend)
+
+        self.assertEqual(due_urgency(overdue.due, today=today), "urgent")
+        self.assertEqual(due_urgency(urgent.due, today=today), "urgent")
+        self.assertEqual(due_urgency(soon.due, today=today), "soon")
+        self.assertEqual(due_urgency(edge_soon.due, today=today), "soon")
+        self.assertEqual(due_urgency(later.due, today=today), "later")
+        self.assertEqual(due_urgency(none_due.due, today=today), "none")
+        self.assertLess(due_sort_key(overdue, today=today), due_sort_key(urgent, today=today))
+
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for(pilot, lambda: is_ready(app, "o"), message="sorted urgent first")
+            self.assertEqual(visible_ids(app), ["o", "u", "s", "e", "l", "n"])
+            table = app.query_one(IssueTable)
+            # Row 0 (overdue, active) uses bright red bg; row 1 (urgent, inactive) uses muted red bg
+            row0 = table._render_line(1, 0, table.size.width, table.rich_style)
+            row1 = table._render_line(2, 0, table.size.width, table.rich_style)
+            row2 = table._render_line(3, 0, table.size.width, table.rich_style)
+            row4 = table._render_line(5, 0, table.size.width, table.rich_style)
+            def col_bg(strip, column: int) -> str | None:
+                for seg in strip._segments:
+                    if seg.style and seg.style.meta.get("column") == column:
+                        return seg.style.bgcolor.name if seg.style.bgcolor else None
+                return None
+
+            row5 = table._render_line(6, 0, table.size.width, table.rich_style)
+            self.assertEqual(col_bg(row0, 0), DUE_ROW_BACKGROUNDS["urgent"][1])
+            self.assertEqual(col_bg(row0, 1), DUE_ROW_BACKGROUNDS["urgent"][1])
+            # Inactive rows highlight Issue ID (col 0) with active_bg; rest of row uses inactive_bg
+            self.assertEqual(col_bg(row1, 0), DUE_ROW_BACKGROUNDS["urgent"][1])
+            self.assertEqual(col_bg(row1, 1), DUE_ROW_BACKGROUNDS["urgent"][0])
+            self.assertEqual(row1._segments[-1].style.bgcolor.name, DUE_ROW_BACKGROUNDS["urgent"][0])
+            self.assertEqual(col_bg(row2, 0), DUE_ROW_BACKGROUNDS["soon"][1])
+            self.assertEqual(col_bg(row2, 1), DUE_ROW_BACKGROUNDS["soon"][0])
+            self.assertEqual(col_bg(row4, 0), DUE_ROW_BACKGROUNDS["later"][1])
+            self.assertEqual(col_bg(row4, 1), DUE_ROW_BACKGROUNDS["later"][0])
+            self.assertEqual(col_bg(row5, 0), DUE_ROW_BACKGROUNDS["none"][1])
+            # Issue ID foreground follows current theme's text-primary
+            self.assertEqual(
+                str(table.get_row_at(0)[0].style).lower(),
+                app.get_css_variables()["text-primary"].lower(),
+            )
+            row0_colors = {
+                seg.text.strip(): seg.style.color.name
+                for seg in row0._segments
+                if seg.text.strip() and seg.style and seg.style.color
+            }
+            self.assertEqual(row0_colors.get("closed"), EXACT_RED)
+            self.assertEqual(row0_colors.get("p2"), ORANGE)
+            self.assertEqual(row0_colors.get("feature"), TYPE_STYLES["feature"])
+
+            # Check exact field text colors in table and metadata after updates
+            status_cell = table.get_row_at(0)[1]
+            self.assertEqual(str(status_cell.style), EXACT_RED)
+            self.assertEqual(str(table.get_row_at(1)[1].style), EXACT_GREEN)
+            self.assertEqual(str(table.get_row_at(2)[1].style), ORANGE)
+            self.assertEqual(str(table.get_row_at(1)[2].style), EXACT_RED)
+            self.assertEqual(str(table.get_row_at(0)[2].style), ORANGE)
+            self.assertEqual(str(table.get_row_at(2)[2].style), EXACT_GREEN)
+            self.assertEqual(str(table.get_row_at(1)[3].style), TYPE_STYLES["fix"])
+
+            status_select = app.query_one("#detail-status", DetailSelect)
+            priority_select = app.query_one("#detail-priority", DetailSelect)
+            type_select = app.query_one("#detail-type", DetailSelect)
+            self.assertEqual(str(status_select.query_one("#label", Static).content.style), EXACT_RED)
+            self.assertEqual(str(priority_select.query_one("#label", Static).content.style), ORANGE)
+            self.assertEqual(str(type_select.query_one("#label", Static).content.style), TYPE_STYLES["feature"])
+            self.assertEqual(status_select.styles.border.top[1].rgb, (255, 0, 0))
+            self.assertEqual(priority_select.styles.border.top[1].rgb, (255, 140, 0))
+            self.assertEqual(type_select.styles.border.top[1].rgb, (56, 189, 248))
+
+            status_select.value = "open"
+            await answer_confirmation(pilot, app)
+            await wait_for(
+                pilot,
+                lambda: backend.update_issue_calls[-1] == ("o", {"state": "open"})
+                and is_ready(app, "o"),
+                message="status updated to open",
+            )
+            self.assertEqual(str(status_select.query_one("#label", Static).content.style), EXACT_GREEN)
+            self.assertEqual(status_select.styles.border.top[1].rgb, (0, 255, 0))
+            self.assertEqual(str(table.get_row_at(0)[1].style), EXACT_GREEN)
+
+            # Updating due date moves row dynamically and updates its row color
+            due_input = app.query_one("#detail-due", Input)
+            due_input.focus()
+            due_input.value = (today + timedelta(days=40)).isoformat()
+            await pilot.press("enter")
+            await answer_confirmation(pilot, app)
+            await wait_for(
+                pilot,
+                lambda: visible_ids(app) == ["u", "s", "e", "l", "o", "n"]
+                and is_ready(app, "o"),
+                message="row reordered after due change",
+            )
+            moved_row = table._render_line(5, 0, table.size.width, table.rich_style)
+            self.assertEqual(moved_row._segments[0].style.bgcolor.name, DUE_ROW_BACKGROUNDS["later"][1])
+
+            # Switching to a light theme switches to GitHub-style light colors
+            app.theme = "textual-light"
+            await pilot.pause()
+            light_urgent = table._render_line(1, 0, table.size.width, table.rich_style)
+            light_soon = table._render_line(3, 0, table.size.width, table.rich_style)
+            light_later = table._render_line(5, 0, table.size.width, table.rich_style)
+            self.assertEqual(col_bg(light_urgent, 0), DUE_ROW_BACKGROUNDS_LIGHT["urgent"][1])
+            self.assertEqual(col_bg(light_urgent, 1), DUE_ROW_BACKGROUNDS_LIGHT["urgent"][0])
+            self.assertEqual(col_bg(light_soon, 0), DUE_ROW_BACKGROUNDS_LIGHT["soon"][1])
+            self.assertEqual(col_bg(light_soon, 1), DUE_ROW_BACKGROUNDS_LIGHT["soon"][0])
+            self.assertEqual(col_bg(light_later, 0), DUE_ROW_BACKGROUNDS_LIGHT["later"][1])
+            self.assertEqual(col_bg(light_later, 1), DUE_ROW_BACKGROUNDS_LIGHT["later"][1])
+            self.assertEqual(
+                str(table.get_row_at(0)[0].style).lower(),
+                app.get_css_variables()["text-primary"].lower(),
+            )
+            self.assertEqual(str(table.get_row_at(0)[1].style), STATE_STYLES_LIGHT["open"])
+            self.assertEqual(str(table.get_row_at(0)[2].style), PRIORITY_STYLES_LIGHT["p1"])
+            self.assertEqual(str(table.get_row_at(0)[3].style), TYPE_STYLES_LIGHT["fix"])
+            self.assertEqual(
+                str(status_select.query_one("#label", Static).content.style),
+                STATE_STYLES_LIGHT["open"],
+            )
+            self.assertEqual(
+                str(priority_select.query_one("#label", Static).content.style),
+                PRIORITY_STYLES_LIGHT["p2"],
+            )
+            self.assertEqual(
+                str(type_select.query_one("#label", Static).content.style),
+                TYPE_STYLES_LIGHT["feature"],
+            )
+            self.assertEqual(status_select.styles.border.top[1].hex, STATE_STYLES_LIGHT["open"].upper())
+            self.assertEqual(priority_select.styles.border.top[1].hex, PRIORITY_STYLES_LIGHT["p2"].upper())
+            self.assertEqual(type_select.styles.border.top[1].hex, TYPE_STYLES_LIGHT["feature"].upper())
+
+            # PreviewBackend provides 20 varied issues
+            self.assertEqual(len(PreviewBackend().load_project().issues), 20)
+
+    async def test_readme_overlay_header_shows_colored_metadata(self) -> None:
+        backend = FakeBackend()
+        app = FlowTUI(backend)
+
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for(pilot, lambda: is_ready(app, "a"), message="initial issue")
+            await pilot.press("enter")
+            overlay = await wait_for(
+                pilot,
+                lambda: overlay_for(app, "a"),
+                message="Alpha overlay",
+            )
+            meta = overlay.query_one("#readme-meta", Static).content
+            plain = meta.plain
+            for expected in (
+                "Issue ID: a",
+                "Status: open",
+                "Priority: p1",
+                "Type: fix",
+                "Due date: 2026-01-10",
+                "Tags: ui, triage",
+                "Author: Prasad Raju G",
+                "Created on: 2026-01-01",
+                "Last Update: 2026-01-05",
+                "Issue link: https://github.com/iamprasadraju/FlowState/issues/a",
+                "Repository: https://github.com/iamprasadraju/FlowState",
+            ):
+                self.assertIn(expected, plain)
+
+            def span_style(substring: str) -> str:
+                start = plain.index(substring)
+                for span in meta.spans:
+                    if span.start <= start < span.end:
+                        return str(span.style)
+                return ""
+
+            self.assertEqual(span_style("open"), EXACT_GREEN)
+            self.assertEqual(span_style("p1"), EXACT_RED)
+            self.assertEqual(span_style("fix"), TYPE_STYLES["fix"])
+            self.assertEqual(span_style("2026-01-10"), EXACT_RED)
+
+            app.theme = "textual-light"
+            await pilot.pause()
+            light_meta = overlay.query_one("#readme-meta", Static).content
+            light_plain = light_meta.plain
+
+            def light_span_style(substring: str) -> str:
+                start = light_plain.index(substring)
+                for span in light_meta.spans:
+                    if span.start <= start < span.end:
+                        return str(span.style)
+                return ""
+
+            self.assertEqual(light_span_style("open"), STATE_STYLES_LIGHT["open"])
+            self.assertEqual(light_span_style("p1"), PRIORITY_STYLES_LIGHT["p1"])
+            self.assertEqual(light_span_style("fix"), TYPE_STYLES_LIGHT["fix"])
+            await pilot.press("escape")
 
     def test_preview_backend_edit_updates_markdown(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -1,14 +1,24 @@
 from __future__ import annotations
 
+from rich.style import Style
+from rich.text import Text
 from textual.app import ComposeResult
+from textual.color import Color
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.events import Click
 from textual.message import Message
 from textual.screen import ModalScreen
 from textual.widgets import Markdown, Static
 
-from .contracts import IssueDetail, IssueSummary
-from .widgets import issue_title
+from .contracts import IssueDetail, IssueSummary, ProjectConfig
+from .widgets import (
+    due_urgency,
+    issue_link,
+    issue_title,
+    priority_style,
+    state_style,
+    type_style,
+)
 
 
 class ReadmeOverlay(ModalScreen[None]):
@@ -37,10 +47,12 @@ class ReadmeOverlay(ModalScreen[None]):
         self,
         summary: IssueSummary,
         detail: IssueDetail | None = None,
+        config: ProjectConfig | None = None,
     ) -> None:
         super().__init__(id="readme-overlay")
         self.summary = summary
         self.detail = detail
+        self.config = config
         self.action_busy = False
         self._status_timer = None
         self._state: tuple[str, IssueDetail | str | None] = (
@@ -83,8 +95,13 @@ class ReadmeOverlay(ModalScreen[None]):
 
     def on_mount(self) -> None:
         self.query_one("#readme-window", Vertical).border_subtitle = self.EDIT_LABEL
+        self._update_header()
         self._render_state()
         self.query_one("#readme-scroll", VerticalScroll).focus()
+
+    def refresh_theme(self) -> None:
+        if self.is_mounted:
+            self._update_header()
 
     def show_loading(self) -> None:
         self._state = ("loading", None)
@@ -200,14 +217,95 @@ class ReadmeOverlay(ModalScreen[None]):
         placeholder.display = True
         self.call_after_refresh(self._reset_scroll)
 
+    def _is_dark(self) -> bool:
+        try:
+            return bool(self.app.current_theme.dark)
+        except Exception:
+            return True
+
+    def _theme_primary_color(self, *, dark: bool) -> str:
+        fallback = "cyan" if dark else "#0969da"
+        try:
+            raw = self.app.get_css_variables().get("text-primary", "")
+            if not raw:
+                return fallback
+            return Color.parse(raw).rich_color.name
+        except Exception:
+            return fallback
+
     def _update_header(self) -> None:
         self.query_one("#readme-title", Static).update(issue_title(self.summary))
-        self.query_one("#readme-meta", Static).update(self._meta_text(self.summary))
+        self.query_one("#readme-meta", Static).update(
+            self._meta_text(self.summary, self.config)
+        )
 
     def _reset_scroll(self) -> None:
         self.query_one("#readme-scroll", VerticalScroll).scroll_home(animate=False)
 
-    @staticmethod
-    def _meta_text(summary: IssueSummary) -> str:
-        parts = [summary.id, summary.state.strip(), summary.priority.strip()]
-        return " · ".join(part for part in parts if part)
+    def _meta_text(
+        self,
+        summary: IssueSummary,
+        config: ProjectConfig | None = None,
+    ) -> Text:
+        dark = self._is_dark()
+        id_color = self._theme_primary_color(dark=dark)
+        muted_color = "#8a8a8a" if dark else "#656d76"
+        label_color = id_color
+        try:
+            raw_primary = self.app.get_css_variables().get("text-primary", "")
+            if raw_primary:
+                label_color = Color.parse(raw_primary).with_alpha(0.65).hex6
+        except Exception:
+            pass
+        sep = ("  ·  ", muted_color)
+        label_style = Style(color=label_color, dim=True)
+
+        def value_part(value: str, style: str = "") -> tuple[str, str | Style]:
+            text = value.strip()
+            if not text:
+                return ("—", f"italic {muted_color}")
+            return (text, style or muted_color)
+
+        due_text = summary.due.isoformat() if summary.due is not None else ""
+        tier = due_urgency(summary.due)
+        due_style = {
+            "urgent": state_style("closed", dark=dark),
+            "soon": state_style("in-progress", dark=dark),
+            "later": state_style("open", dark=dark),
+            "none": "",
+        }[tier]
+
+        tags = ", ".join(tag.strip() for tag in summary.tags if tag.strip())
+        author = config.author if config is not None else ""
+        repo_url = config.repo_url if config is not None else ""
+        link = issue_link(repo_url, summary.id) if repo_url else summary.link
+        created = summary.date.isoformat() if summary.date is not None else ""
+        updated = summary.updated.isoformat() if summary.updated is not None else ""
+
+        def line_of(items: list[tuple[str, str, str]]) -> list[tuple[str, str | Style]]:
+            parts: list[tuple[str, str | Style]] = []
+            for index, (label, val, style) in enumerate(items):
+                if index:
+                    parts.append(sep)
+                parts.append((f"{label}: ", label_style))
+                parts.append(value_part(val, style))
+            return parts
+
+        row1 = line_of([
+            ("Issue ID", summary.id, id_color),
+            ("Status", summary.state, state_style(summary.state, dark=dark)),
+            ("Priority", summary.priority, priority_style(summary.priority, dark=dark)),
+            ("Type", summary.type, type_style(summary.type, dark=dark)),
+            ("Due date", due_text, due_style),
+        ])
+        row2 = line_of([
+            ("Tags", tags, ""),
+            ("Author", author, ""),
+            ("Created on", created, ""),
+            ("Last Update", updated, ""),
+        ])
+        row3 = line_of([
+            ("Issue link", link, ""),
+            ("Repository", repo_url, ""),
+        ])
+        return Text.assemble(*row1, "\n", *row2, "\n", *row3)

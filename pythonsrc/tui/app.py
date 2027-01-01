@@ -30,12 +30,15 @@ from .widgets import (
     IssueDetailsPane,
     IssueTable,
     IssueTablePane,
-    fuzzy_match,
+    due_sort_key,
+    fuzzy_score_fields,
+    issue_link,
     issue_title,
 )
 
 T = TypeVar("T")
-DEFAULT_STATES = frozenset({"closed"})
+DEFAULT_STATES = frozenset({"closed", "cancelled", "in-review"})
+DEFAULT_PRIORITIES = frozenset({"p0"})
 DARK_BACKGROUND = "#0a0a0a"
 
 
@@ -45,14 +48,17 @@ class FlowTUI(App[None]):
 
     BINDINGS = [
         Binding("s", "search", "Search", show=False),
-        Binding("f", "focus_state", "Status", show=False),
+        Binding("u", "focus_state", "Status", show=False),
         Binding("p", "focus_priority", "Priority", show=False),
-        Binding("t", "focus_sort", "Sort", show=False),
-        Binding("i", "focus_issues", "All Issues", show=False),
-        Binding("F,shift+f", "focus_detail_status", "Detail status", show=False),
+        Binding("t", "focus_type", "Type", show=False),
+        Binding("f", "focus_sort", "Sort", show=False),
+        Binding("a", "focus_issues", "All Issues", show=False),
+        Binding("i", "focus_issue_tabs", "Issue", show=False),
+        Binding("U,shift+u", "focus_detail_status", "Detail status", show=False),
         Binding("P,shift+p", "focus_detail_priority", "Detail priority", show=False),
+        Binding("T,shift+t", "focus_detail_type", "Detail type", show=False),
         Binding("R,shift+r", "reset_filters", "Reset filters", show=False),
-        Binding("d", "cycle_theme", "Theme", show=False),
+        Binding("d", "cycle_theme", "Themes", show=False),
         Binding("c", "open_clock", "Clock"),
         Binding("r", "refresh", "Refresh"),
         Binding("q", "quit", "Quit"),
@@ -73,7 +79,7 @@ class FlowTUI(App[None]):
         self._backend_lock: asyncio.Lock | None = None
         self._issue_details: dict[str, IssueDetail] = {}
         self._known_states: set[str] = set(DEFAULT_STATES)
-        self._known_priorities: set[str] = set()
+        self._known_priorities: set[str] = set(DEFAULT_PRIORITIES)
         self._search_active = False
         self._search_preload_running = False
         self._preload_token = 0
@@ -134,6 +140,11 @@ class FlowTUI(App[None]):
             return
         self._filter_bar.focus_priority()
 
+    def action_focus_type(self) -> None:
+        if self._modal_open():
+            return
+        self._filter_bar.focus_type()
+
     def action_focus_sort(self) -> None:
         if self._modal_open():
             return
@@ -144,6 +155,11 @@ class FlowTUI(App[None]):
             return
         self._table_pane.focus_table()
 
+    def action_focus_issue_tabs(self) -> None:
+        if self._modal_open() or self.selected_issue_id is None:
+            return
+        self._details_pane.focus_tabs()
+
     def action_focus_detail_status(self) -> None:
         if self._modal_open() or self.selected_issue_id is None:
             return
@@ -153,6 +169,11 @@ class FlowTUI(App[None]):
         if self._modal_open() or self.selected_issue_id is None:
             return
         self._details_pane.focus_priority()
+
+    def action_focus_detail_type(self) -> None:
+        if self._modal_open() or self.selected_issue_id is None:
+            return
+        self._details_pane.focus_type()
 
     def action_reset_filters(self) -> None:
         if self._modal_open() or not self._snapshot_loaded:
@@ -167,6 +188,17 @@ class FlowTUI(App[None]):
         except ValueError:
             index = -1
         self.theme = themes[(index + 1) % len(themes)]
+
+    def watch_theme(self, theme_name: str) -> None:
+        if not self.is_mounted or not self._snapshot_loaded:
+            return
+        self._table_pane.refresh_theme()
+        self._details_pane.refresh_theme(
+            states=sorted(self._known_states),
+            priorities=sorted(self._known_priorities),
+        )
+        if self._active_overlay is not None:
+            self._active_overlay.refresh_theme()
 
     def action_open_clock(self) -> None:
         if self._modal_open():
@@ -248,7 +280,7 @@ class FlowTUI(App[None]):
             or event.issue_id != self.selected_issue_id
         ):
             return
-        if event.field in ("state", "priority", "type", "due", "link"):
+        if event.field in ("state", "priority", "type", "due"):
             if event.field == "due":
                 if event.value is not None and not isinstance(event.value, date):
                     return
@@ -319,7 +351,6 @@ class FlowTUI(App[None]):
             "priority": "priority",
             "type": "type",
             "due": "due date",
-            "link": "issue link",
         }
         label = labels[field]
         if field == "state":
@@ -328,8 +359,6 @@ class FlowTUI(App[None]):
             current = summary.priority
         elif field == "type":
             current = summary.type
-        elif field == "link":
-            current = summary.link or "—"
         else:
             current = summary.due.isoformat() if summary.due is not None else "—"
         value_text = (
@@ -573,7 +602,7 @@ class FlowTUI(App[None]):
             return
         self._select_issue(issue_id)
         detail = self._issue_details.get(issue_id)
-        overlay = ReadmeOverlay(summary, detail)
+        overlay = ReadmeOverlay(summary, detail, self.config)
         self._active_overlay = overlay
         self._overlay_token += 1
         token = self._overlay_token
@@ -721,6 +750,7 @@ class FlowTUI(App[None]):
         self._known_states.clear()
         self._known_states.update(DEFAULT_STATES)
         self._known_priorities.clear()
+        self._known_priorities.update(DEFAULT_PRIORITIES)
         self._preload_token += 1
         self._search_preload_running = False
         self._search_active = False
@@ -771,26 +801,32 @@ class FlowTUI(App[None]):
         if completed and self._snapshot_loaded and self._search_active:
             self._apply_filters(focus=False)
 
-    def _search_text(self, issue: IssueSummary) -> str:
-        parts = [
-            issue.id,
-            issue_title(issue),
-            issue.state,
-            issue.priority,
-            issue.type,
-            *issue.tags,
-            issue.date.isoformat() if issue.date is not None else "",
-            issue.updated.isoformat() if issue.updated is not None else "",
-            issue.due.isoformat() if issue.due is not None else "",
+    def _search_fields(self, issue: IssueSummary) -> tuple[tuple[str, float, bool], ...]:
+        repo_url = self.config.repo_url if self.config is not None else ""
+        generated_link = issue_link(repo_url, issue.id)
+        fields: list[tuple[str, float, bool]] = [
+            (issue.id, 10.0, False),
+            (issue_title(issue), 6.0, True),
+            (" ".join(issue.tags), 5.0, True),
+            (issue.state, 4.0, False),
+            (issue.priority, 4.0, False),
+            (issue.type, 4.0, False),
+            (issue.due.isoformat() if issue.due is not None else "", 3.0, False),
+            (issue.date.isoformat() if issue.date is not None else "", 2.5, False),
+            (issue.updated.isoformat() if issue.updated is not None else "", 2.5, False),
+            (generated_link, 2.0, False),
+            (issue.link, 2.0, False),
         ]
         detail = self._issue_details.get(issue.id)
-        if detail is not None:
-            parts.append(detail.markdown)
-        return "\n".join(parts)
+        if detail is not None and detail.markdown:
+            fields.append((detail.markdown, 1.0, True))
+        return tuple(
+            (text, weight, allow) for text, weight, allow in fields if text.strip()
+        )
 
     def _filtered_issues(self, criteria: FilterCriteria) -> tuple[IssueSummary, ...]:
         query = criteria.query.strip()
-        filtered: list[IssueSummary] = []
+        scored: list[tuple[float, IssueSummary]] = []
 
         for issue in self.issues:
             if criteria.state != ALL_FILTER and issue.state.strip() != criteria.state:
@@ -805,16 +841,27 @@ class FlowTUI(App[None]):
                 and issue.type.strip() != criteria.type
             ):
                 continue
-            if query and not fuzzy_match(query, self._search_text(issue)):
-                continue
-            filtered.append(issue)
+            if query:
+                score = fuzzy_score_fields(query, self._search_fields(issue))
+                if score is None:
+                    continue
+                scored.append((score, issue))
+            else:
+                scored.append((0.0, issue))
 
+        if query and criteria.sort == "default":
+            scored.sort(key=lambda pair: (-pair[0], due_sort_key(pair[1])))
+            return tuple(issue for _, issue in scored)
+
+        filtered = [issue for _, issue in scored]
         self._sort_issues(filtered, criteria.sort)
         return tuple(filtered)
 
     @staticmethod
     def _sort_issues(issues: list[IssueSummary], sort: str) -> None:
-        if sort == "date_desc":
+        if sort == "default":
+            issues.sort(key=due_sort_key)
+        elif sort == "date_desc":
             issues.sort(
                 key=lambda issue: (
                     issue.date is None,
