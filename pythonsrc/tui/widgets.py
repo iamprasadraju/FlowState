@@ -844,6 +844,7 @@ class IssueDetailsPane(Vertical):
         super().__init__(id="issue-details-pane")
         self.border_title = "Issue"
         self.current_summary: IssueSummary | None = None
+        self._config: ProjectConfig | None = None
         self.values: dict[str, str] = {}
         self._busy = False
         self._detail: IssueDetail | None = None
@@ -949,6 +950,7 @@ class IssueDetailsPane(Vertical):
             summary.id if detail is not None else None
         )
         self.set_busy(False)
+        self._config = config
 
         placeholder = self.query_one("#details-placeholder", Static)
         placeholder.set_class(False, "error")
@@ -1193,6 +1195,20 @@ class IssueDetailsPane(Vertical):
             link: str = ""
         else:
             link = raw
+        if link and link != summary.link:
+            config = self._config
+            if config is not None and config.repo_url:
+                expected = f"{config.repo_url.rstrip('/')}/issues/{summary.id}"
+                if link != expected:
+                    event.input.add_class("-invalid")
+                    self.post_message(
+                        self.FieldInvalid(
+                            summary.id,
+                            "link",
+                            f"Link must match {expected}",
+                        )
+                    )
+                    return
         event.input.remove_class("-invalid")
         if link == summary.link:
             event.input.value = link
