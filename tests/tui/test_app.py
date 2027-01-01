@@ -289,12 +289,12 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(app.query("#filter-search")), 0)
             self.assertEqual(
                 [binding.action for binding in app._bindings.shown_keys],
-                ["refresh", "quit"],
+                ["open_clock", "refresh", "quit"],
             )
             self.assertEqual(len(app.query("#filter-tag")), 0)
             self.assertEqual(len(app.query("#filter-date-from")), 0)
             self.assertEqual(len(app.query("#filter-date-until")), 0)
-            self.assertEqual(len(app.query(TabbedContent)), 0)
+            self.assertEqual(len(app.query(TabbedContent)), 1)
             self.assertEqual(len(app.query("#tabs")), 0)
 
             table = app.query_one(IssueTable)
@@ -322,7 +322,7 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(table_pane.border_subtitle, "3 issues · Ready (a)")
 
             details_pane = app.query_one(IssueDetailsPane)
-            self.assertEqual(details_pane.border_title, "Details")
+            self.assertEqual(details_pane.border_title, "Issue")
             self.assertEqual(details_pane.border_subtitle, "(i)")
             self.assertIsNotNone(details_pane.current_summary)
             self.assertEqual(details_pane.current_summary.id, "a")
@@ -1927,9 +1927,10 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
             with patch.dict(os.environ, {"VISUAL": editor, "EDITOR": ""}):
                 backend = PreviewBackend()
                 before = backend.load_issue("3")
-                self.assertEqual(before.markdown, "")
+                self.assertIn("## Overview", before.markdown)
                 backend.edit_issue("3")
                 after = backend.load_issue("3")
+                self.assertIn(before.markdown, after.markdown)
                 self.assertIn("Edited body marker.", after.markdown)
                 self.assertEqual(after.summary, before.summary)
                 self.assertEqual(backend.edited, ["3"])

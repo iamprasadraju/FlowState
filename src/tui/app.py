@@ -8,7 +8,7 @@ from typing import Any, TypeVar
 from textual import work
 from textual.app import App, ComposeResult, SuspendNotSupported
 from textual.binding import Binding
-from textual.widgets import Header, Static
+from textual.widgets import Header
 
 from .clock import FlipClockOverlay, FlipClockState
 from .confirm import ConfirmDialog
@@ -564,7 +564,7 @@ class FlowTUI(App[None]):
         else:
             self._table_pane.show_issues(())
             self._table_pane.show_placeholder(
-                "No issues yet.\nCreate one with  flow add <title>."
+                "No issues yet.\nCreate one with  flow create \"#<id> <title>\"."
             )
 
         if target_id is None:
@@ -901,7 +901,7 @@ class FlowTUI(App[None]):
     def _empty_detail_text(self) -> str:
         if self.issues:
             return "No issues match these filters."
-        return "No issues to display.\nCreate one with  flow add <title>."
+        return "No issues to display.\nCreate one with  flow create \"#<id> <title>\"."
 
     def _set_status(self, status: str) -> None:
         if (

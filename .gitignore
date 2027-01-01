@@ -1,14 +1,5 @@
-/target
 /tmp
 *.md
-
-
-# Added by cargo
-#
-# already existing elements were commented out
-
-#/target
-
-
-# python src
-__pycache__ 
+__pycache__/
+/.flow
+/.venv

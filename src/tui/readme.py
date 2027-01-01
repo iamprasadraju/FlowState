@@ -13,10 +13,12 @@ from textual.widgets import Markdown, Static
 from .contracts import IssueDetail, IssueSummary, ProjectConfig
 from .widgets import (
     due_urgency,
+    is_dark_theme,
     issue_link,
     issue_title,
     priority_style,
     state_style,
+    theme_primary_color,
     type_style,
 )
 
@@ -222,22 +224,6 @@ class ReadmeOverlay(ModalScreen[None]):
         placeholder.display = True
         self.call_after_refresh(self._reset_scroll)
 
-    def _is_dark(self) -> bool:
-        try:
-            return bool(self.app.current_theme.dark)
-        except Exception:
-            return True
-
-    def _theme_primary_color(self, *, dark: bool) -> str:
-        fallback = "cyan" if dark else "#0969da"
-        try:
-            raw = self.app.get_css_variables().get("text-primary", "")
-            if not raw:
-                return fallback
-            return Color.parse(raw).rich_color.name
-        except Exception:
-            return fallback
-
     def _update_header(self) -> None:
         self.query_one("#readme-title", Static).update(issue_title(self.summary))
         self.query_one("#readme-meta", Static).update(
@@ -252,8 +238,8 @@ class ReadmeOverlay(ModalScreen[None]):
         summary: IssueSummary,
         config: ProjectConfig | None = None,
     ) -> Text:
-        dark = self._is_dark()
-        id_color = self._theme_primary_color(dark=dark)
+        dark = is_dark_theme(self)
+        id_color = theme_primary_color(self, dark=dark)
         muted_color = "#8a8a8a" if dark else "#656d76"
         label_color = id_color
         try:

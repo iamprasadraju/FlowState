@@ -3,6 +3,17 @@ revision = 5
 requires-python = ">=3.14"
 
 [[package]]
+name = "flow"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "textual" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "textual", specifier = ">=8.2.8" }]
+
+[[package]]
 name = "linkify-it-py"
 version = "2.2.3"
 source = { registry = "https://pypi.org/simple" }
@@ -66,17 +77,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/79/ed/5d12f19e8ad5e6a2b
 wheels = [
     { url = "https://files.pythonhosted.org/packages/1e/69/7571ad1e4f4bc84a53d917d18e4cf0b75c2c71b2ee5baeb44637a91c47f6/pygments-2.21.1-py3-none-any.whl", hash = "sha256:25abec17e464ad42ce80606a0f2f9d9097c59868e168ec41f28620c1d74f15e6", size = 1256096, upload-time = "2026-12-22T15:21:59.604Z" },
 ]
-
-[[package]]
-name = "pythonsrc"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "textual" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "textual", specifier = ">=8.2.8" }]
 
 [[package]]
 name = "rich"

@@ -314,6 +314,24 @@ def fuzzy_match(query: str, text: str) -> bool:
     return fuzzy_score_fields(query, ((text, 1.0, True),)) is not None
 
 
+def is_dark_theme(node: object) -> bool:
+    try:
+        return bool(node.app.current_theme.dark)
+    except Exception:
+        return True
+
+
+def theme_primary_color(node: object, *, dark: bool) -> str:
+    fallback = "cyan" if dark else "#0969da"
+    try:
+        raw = node.app.get_css_variables().get("text-primary", "")
+        if not raw:
+            return fallback
+        return Color.parse(raw).rich_color.name
+    except Exception:
+        return fallback
+
+
 def state_style(state: str, *, dark: bool = True) -> str:
     key = state.strip().lower().replace(" ", "_").replace("-", "_")
     palette = STATE_STYLES if dark else STATE_STYLES_LIGHT
@@ -731,22 +749,6 @@ class IssueTable(DataTable):
         width = self.size.width or 52
         return not self._is_compact() and width >= 72
 
-    def _is_dark(self) -> bool:
-        try:
-            return bool(self.app.current_theme.dark)
-        except Exception:
-            return True
-
-    def _theme_id_style(self, *, dark: bool) -> str:
-        fallback = "cyan" if dark else "#0969da"
-        try:
-            raw = self.app.get_css_variables().get("text-primary", "")
-            if not raw:
-                return fallback
-            return Color.parse(raw).rich_color.name
-        except Exception:
-            return fallback
-
     def refresh_theme(self) -> None:
         if not self._issues:
             return
@@ -762,8 +764,8 @@ class IssueTable(DataTable):
         self._show_type = self._should_show_type()
         key_width, status_width = self._text_column_widths()
         today = date.today()
-        dark = self._is_dark()
-        id_style = self._theme_id_style(dark=dark)
+        dark = is_dark_theme(self)
+        id_style = theme_primary_color(self, dark=dark)
 
         self.add_column("Issue ID", key="key", width=key_width)
         self.add_column("Status", key="status", width=status_width)
@@ -821,7 +823,7 @@ class IssueTable(DataTable):
         except KeyError:
             row_index = None
         is_active = row_index is not None and row_index == self.cursor_row
-        inactive_bg, active_bg = due_row_backgrounds(dark=self._is_dark())[tier]
+        inactive_bg, active_bg = due_row_backgrounds(dark=is_dark_theme(self))[tier]
         row_bg = active_bg if is_active else inactive_bg
         if not row_bg and not active_bg:
             return strip
@@ -1069,18 +1071,12 @@ class DetailSelect(Select):
         if shortcut is not None:
             self.border_subtitle = f"({shortcut})"
 
-    def _is_dark(self) -> bool:
-        try:
-            return bool(self.app.current_theme.dark)
-        except Exception:
-            return True
-
     def format_value(self, value: str) -> Text:
         text = value.strip()
         if not text:
             return Text("—", style="dim italic")
         style = (
-            self._style_for(text, dark=self._is_dark())
+            self._style_for(text, dark=is_dark_theme(self))
             if self._style_for is not None
             else ""
         )
@@ -1546,20 +1542,3 @@ class IssueDetailsPane(Vertical):
 
     def _reset_scroll(self) -> None:
         self.query_one("#details-scroll", VerticalScroll).scroll_home(animate=False)
-
-# GitHub diff color scheme (dark mode)
-DIFF_ADDED_BG = "#e2f0cb"
-DIFF_REMOVED_BG = "#f2e8e8"
-DIFF_CHANGED_BG = "#e1e4e8"
-DIFF_CURSOR_BG = "#c5c5c5"
-
-# GitHub diff color scheme (light mode)
-DIFF_ADDED_BG_LIGHT = "#e6f7d8"
-DIFF_REMOVED_BG_LIGHT = "#ffdad5"
-DIFF_CHANGED_BG_LIGHT = "#fff1e0"
-DIFF_CURSOR_BG_LIGHT = "#eaeef2"
-EXCLUDED_STATUS_CHOICES = frozenset({"blocked", "done"})
-
-def status_choice_allowed(state: str) -> bool:
-    normalized = state.strip()
-    return bool(normalized) and normalized.lower() not in EXCLUDED_STATUS_CHOICES
