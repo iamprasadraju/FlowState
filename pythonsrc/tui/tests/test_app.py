@@ -1866,13 +1866,21 @@ class FlowTUITestCase(unittest.IsolatedAsyncioTestCase):
                 "Type: fix",
                 "Due date: 2026-01-10",
                 "Tags: ui, triage",
-                "Author: Prasad Raju G",
                 "Created on: 2026-01-01",
                 "Last Update: 2026-01-05",
                 "Issue link: https://github.com/iamprasadraju/FlowState/issues/a",
-                "Repository: https://github.com/iamprasadraju/FlowState",
             ):
                 self.assertIn(expected, plain)
+            self.assertNotIn("Author:", plain)
+            self.assertNotIn("Repository:", plain)
+
+            opened_links: list[str] = []
+            app.open_url = lambda url, *, new_tab=True: opened_links.append(url)
+            await pilot.click("#readme-meta", offset=(20, 2))
+            self.assertEqual(
+                opened_links,
+                ["https://github.com/iamprasadraju/FlowState/issues/a"],
+            )
 
             def span_style(substring: str) -> str:
                 start = plain.index(substring)

@@ -53,6 +53,7 @@ class ReadmeOverlay(ModalScreen[None]):
         self.summary = summary
         self.detail = detail
         self.config = config
+        self._issue_url = ""
         self.action_busy = False
         self._status_timer = None
         self._state: tuple[str, IssueDetail | str | None] = (
@@ -168,6 +169,10 @@ class ReadmeOverlay(ModalScreen[None]):
             return
         self.post_message(self.EditRequested(self.issue_id))
 
+    def action_open_issue_link(self) -> None:
+        if self._issue_url:
+            self.app.open_url(self._issue_url)
+
     def on_click(self, event: Click) -> None:
         window = self.query_one("#readme-window", Vertical)
         region = window.region
@@ -260,7 +265,10 @@ class ReadmeOverlay(ModalScreen[None]):
         sep = ("  ·  ", muted_color)
         label_style = Style(color=label_color, dim=True)
 
-        def value_part(value: str, style: str = "") -> tuple[str, str | Style]:
+        def value_part(
+            value: str,
+            style: str | Style = "",
+        ) -> tuple[str, str | Style]:
             text = value.strip()
             if not text:
                 return ("—", f"italic {muted_color}")
@@ -276,13 +284,20 @@ class ReadmeOverlay(ModalScreen[None]):
         }[tier]
 
         tags = ", ".join(tag.strip() for tag in summary.tags if tag.strip())
-        author = config.author if config is not None else ""
         repo_url = config.repo_url if config is not None else ""
-        link = issue_link(repo_url, summary.id) if repo_url else summary.link
+        link = (issue_link(repo_url, summary.id) if repo_url else summary.link).strip()
+        self._issue_url = link
+        link_style: str | Style = (
+            Style(color=muted_color, meta={"@click": "screen.open_issue_link"})
+            if link
+            else ""
+        )
         created = summary.date.isoformat() if summary.date is not None else ""
         updated = summary.updated.isoformat() if summary.updated is not None else ""
 
-        def line_of(items: list[tuple[str, str, str]]) -> list[tuple[str, str | Style]]:
+        def line_of(
+            items: list[tuple[str, str, str | Style]],
+        ) -> list[tuple[str, str | Style]]:
             parts: list[tuple[str, str | Style]] = []
             for index, (label, val, style) in enumerate(items):
                 if index:
@@ -300,12 +315,10 @@ class ReadmeOverlay(ModalScreen[None]):
         ])
         row2 = line_of([
             ("Tags", tags, ""),
-            ("Author", author, ""),
             ("Created on", created, ""),
             ("Last Update", updated, ""),
         ])
         row3 = line_of([
-            ("Issue link", link, ""),
-            ("Repository", repo_url, ""),
+            ("Issue link", link, link_style),
         ])
         return Text.assemble(*row1, "\n", *row2, "\n", *row3)
